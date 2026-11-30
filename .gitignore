@@ -9,6 +9,7 @@ config*
 !config-example.toml
 !configs/
 !configs/config-example.toml
+!modules/config_loader.py
 
 logs/
 __pycache__/

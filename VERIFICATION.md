@@ -1,57 +1,76 @@
-# Verification — CleanUpInSyncoidSnapshots 0.0.20
+# Verification — CleanUpInSyncoidSnapshots 0.0.21
 
-Date: 2026-10-27. Previous release: 0.0.19. Current source: 0.0.20 (one patch step).
+Release date: 2026-11-30. Source and rebuilt executable both report 0.0.21.
 
-## Layout
+## Restored source and scope
 
-- `modules/`: config_loader.py, mqtt_notifications.py and mqtt_reporting.py, with a minimal __init__.py package marker. Root main imports use modules.*; internal imports are relative. Source workers still launch their own absolute file paths. Frozen hooks, build helper/spec and requirements are unchanged.
-- `configs/`: config.toml, config-example.toml, datasets-example and hostnames-example. Both TOML files remain identical and their parsed values are identical to 0.0.19. Input paths stay relative to the selected TOML; the input examples remain beside it. Root help/README commands now use `-c configs/config.toml`; external custom config paths continue to work.
-- `examples/`: live-preview-card.yaml, success-failure-automation.yaml and the relocated persistent-notification blueprint formerly under home-assistant/. All three YAML files retain their exact bytes. The now-empty home-assistant directory is removed in the new release.
-- No standalone JSON example existed. PACKAGE_MANIFEST.json is actual release metadata and remains at root. No new JSON configuration/state/cache/log files are introduced.
+Restored `modules/config_loader.py` byte-for-byte from the original 0.0.20
+release file. Its SHA-256 matches that release's package manifest:
+`4c04aca776b95421ce105a2c1a35c0c074c8588499a9796e97761110403b8587`.
 
-Ten existing files are relocated, one package marker is added, and every one of the previous 28 project files is retained at its existing or mapped destination. The release contains 29 files. No duplicate root wrappers or copied config/example files are left behind. VERSIONING.md/versioning.md record the change and retain all previous entries verbatim; README and the code map describe current paths. Disclaimers remain verbatim.
+The precise ignore exception keeps this module visible to Git. Existing
+configuration/layout tests use the tracked example instead of an ignored local
+config, and the Git ignore-rule regression covers the module. The main app
+changes only its version constant. MQTT modules, selection, retention, root
+enforcement, dry-run, failure continuation and notification policies are unchanged.
+The cleaned history remains the baseline. Original disclaimers and all historical
+version entries are preserved.
 
-The configs directory/example is explicitly unignored so Git does not hide the shipped reference; site-local configs/config.toml remains ignored. Packaging deliberately includes the safe distributed config copy, as in the previous release.
+## Checks
 
-## Verification completed
+- All 141 existing regression tests pass, including source MQTT workers,
+  loopback delivery/rejection/timeout, mocked ZFS/mail, configuration validation,
+  external-working-directory CLI checks and HA template rendering.
+- The unchanged `build-pyinstaller.sh` and spec complete successfully. The helper
+  recreates its disposable environment, verifies exactly one executable in `dist/`,
+  and runs executable `--version` and `--help`.
+- Source and executable help/version pass from an external directory without
+  loading config, creating runtime logs or invoking ZFS/mail.
+- Python sources/spec compile; shell syntax and Git whitespace checks pass.
+- Static binary scanning covers raw bytes and 197 valid recursively discovered
+  zlib streams (198 distinct chunks). No original personal email/username or
+  correlated private dataset prefix was found. No stream reached the 64 MiB
+  inspection limit. Source/package files are also checked for those values.
+  This is not exhaustive reverse engineering.
+- Five additional tests pass against the actual rebuilt executable: completion
+  QoS 0/1/2 delivery, rejection and timeout, plus live discovery/state/result/event
+  delivery and rejection. Only loopback mock brokers receive these test messages.
+- The ZIP is checked for safe unique paths, CRC integrity, complete file-set
+  equality and per-file SHA-256/size/mode agreement. A fresh extraction is checked,
+  including source and executable help/version.
 
-Environment: Linux x86-64, Python 3.14.4, Paho MQTT 2.1.0, Jinja2 and PyYAML.
+## Build platform and dependencies
 
-- 141 tests passed, zero failures/skips, in 7.008 seconds. All previous dataset progress (2/5), cleanup/retention, exit-code, notification, stderr, live state, HA/Pushover rendering and ephemeral localhost broker coverage remains passing.
-- Four new layout regressions verify unique relocated paths, help/version and config loading from a foreign working directory, both actual source worker subprocesses under fake Paho from that directory, and real Git ignore behavior in an isolated temporary repository.
-- Real MQTT protocol tests use ephemeral localhost fixtures only. ZFS, mail and production notification effects are intercepted; no destructive job, live Pushover notification or installed HA change occurs.
-- Compile seven Python files (including the new package marker) plus the PyInstaller spec. Bytecode is written only to scratch outside the release. Bash syntax passes. Twenty source/preserved-executable CLI help/version/invalid-input checks pass without runtime logs; four further checks run after fresh ZIP extraction.
-- AST comparison confirms every runtime function/class matches 0.0.19 after normalizing package-import syntax and the CLI help's config path. The only other source edits are version metadata and usage documentation. Dataset progress, snapshot selection, exact ZFS argv, retention, root guard, continuation/error codes, notifications, log placement and scheduling are unchanged.
-- Both TOML configs have identical bytes and unchanged parsed settings, including every non-MQTT value, completion topic, disabled defaults and placeholder credential. All 61 supported settings remain represented, including optional/legacy examples in comments.
-- Unchanged input examples and YAML files match their prior content hashes at the new destinations. Binary, build helper/spec, requirements, ownership metadata and DISCLAIMER.md are byte-identical to 0.0.19. README disclaimers and prior version entries are verbatim; paired ledgers match.
-- The code map covers all 261 functions/methods/nested helpers and all 25 classes. The package marker has no functions or job actions and is explained in the file/layout map.
+Linux x86-64, glibc 2.43, Python 3.14.4. Resolved from existing requirements:
 
-Run from the project root:
-
-```bash
-python3 -B -m unittest discover -s tests -v
-python3 CleanUpInSyncoidSnapshots.py --help
-python3 CleanUpInSyncoidSnapshots.py --version
+```text
+altgraph==0.17.5
+packaging==26.4
+paho-mqtt==2.2.0
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
+setuptools==84.2.1
+tomli==2.5.0
 ```
 
-For a reviewed job configuration, use the same public CLI with the relocated sample path:
+Python, Paho MQTT and Tomli are bundled. Host ZFS and optional mail/mailx remain
+external. Compatibility with older glibc distributions or other architectures
+has not been established; rebuild on a compatible target with
+`./build-pyinstaller.sh`. This is not a Windows or macOS executable.
 
-```bash
-sudo python3 CleanUpInSyncoidSnapshots.py -c configs/config.toml
-```
+## Limits
 
-No operational cleanup command above was run during verification; actual effects are exercised only with safe test substitutes.
+No production ZFS deletion, real mail delivery, external MQTT service, Home
+Assistant deployment or TLS certificate deployment was exercised. Tests use
+mocks and loopback fixtures. Source and rebuilt-executable MQTT worker tests passed using loopback fixtures.
+The environment initially blocked the extra worker checks; they were completed
+after network permission was granted.
 
-## Archive audit
+The ZIP includes a safe `configs/config.toml` copy of the tracked example; Git
+intentionally ignores an editable local config. Examples use fictional
+hostname/dataset inputs and disabled notifications. Adapt them before operation.
+Existing MQTT topics remain unchanged.
 
-PACKAGE_MANIFEST.json records the supplied original archive and previous 0.0.19 archive, both SHA-256 digests, explicit source-to-destination relocation mappings, source/release content hashes and sizes, file permission modes, and per-file unchanged/modified/relocated/added status. A moved path is audited against its original source path, not reported as a lost file. Every original and previous file resolves to a unique packaged destination, with no unmapped missing files.
-
-Verify safe unique relative ZIP paths, CRCs, complete tree/archive equality, all file hashes/sizes/modes, relocation completeness and a fresh extraction. Preserve recorded executable permissions; use 0644 data files and 0755 directories where no original Unix mode is recorded. Manifest self-hash/size are omitted to avoid circular metadata; the external ZIP checksum covers it. Report/manifest sidecars have the same bytes as their packaged copies.
-
-No __pycache__, .pyc/.pyo, venvs, build/cache intermediates, runtime logs, temporary files or test Git repository is packaged. The original final dist executable is retained as a deliverable.
-
-## Live-test limits
-
-Production ZFS, mail/Pushover, MQTT credentials/ACLs/TLS and an installed Home Assistant instance remain untested. Actual deployment of discovery/cards/automations and another Python/platform require live testing. No scheduling or installed HA state was changed.
-
-The preserved dist/CleanUpInSyncoidSnapshots remains version 0.0.16 and does not include the integration/layout changes. Use the current Python source, or rebuild in a disposable project copy using the unchanged helper. PyInstaller is unavailable in the active interpreter; no dependency installation or rebuilt frozen executable was attempted. Import/package wiring is compiled and source-worker tested; a new frozen build remains unverified.
+`PACKAGE_MANIFEST.json` describes the ZIP and differences from the cleaned
+0.0.20 Git baseline. Its own hash/size are omitted to avoid a circular digest.
+The published `SHA256SUMS` covers the ZIP and standalone executable.

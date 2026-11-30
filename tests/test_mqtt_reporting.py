@@ -777,10 +777,8 @@ class IntegrationTests(unittest.TestCase):
             self.assertEqual(loaded.datasets_file,old.datasets_file)
             self.assertEqual(loaded.older_than,old.older_than)
             self.assertEqual(loaded.retain_count,old.retain_count)
-        baseline=Path(__file__).parents[3]/'original/CleanUpInSyncoidSnapshots-CleanUpInSyncoidSnapshots-Next/config-example.toml'
-        # Distributed configs are complete, identical, safe, and keep the topic.
-        self.assertEqual((ROOT/'configs/config.toml').read_bytes(),(ROOT/'configs/config-example.toml').read_bytes())
-        current=config.tomllib.loads((ROOT/'configs/config.toml').read_text())
+        # The tracked reference must work without an ignored local config copy.
+        current=config.tomllib.loads((ROOT/'configs/config-example.toml').read_text())
         self.assertEqual(current['mqtt']['mqtt_json_topic'],'homeassistant/CleanUpInSyncoidSnapshots/Zotac-RI531/status')
         self.assertFalse(current['mqtt']['MQTT_JSON_Status'])
         self.assertFalse(current['mqtt']['LiveMQTTEnabled'])
@@ -801,7 +799,7 @@ class IntegrationTests(unittest.TestCase):
         cleanup.assert_not_called()
         with patch.object(sys,'argv',['cleanup','--version']),patch.object(sys,'stdout',io.StringIO()) as stream:
             with self.assertRaises(SystemExit):app.main()
-        self.assertIn('0.0.20',stream.getvalue())
+        self.assertIn(app.__version__,stream.getvalue())
 
 
 @unittest.skipIf(NativeEnvironment is None,'YAML/Jinja rendering dependencies unavailable')
@@ -1028,7 +1026,7 @@ class LayoutTests(unittest.TestCase):
             self.assertTrue((ROOT/'modules'/name).is_file())
             self.assertFalse((ROOT/name).exists())
         self.assertTrue((ROOT/'modules/__init__.py').is_file())
-        for name in ('config.toml','config-example.toml','datasets-example','hostnames-example'):
+        for name in ('config-example.toml','datasets-example','hostnames-example'):
             self.assertTrue((ROOT/'configs'/name).is_file())
             self.assertFalse((ROOT/name).exists())
         for name in ('live-preview-card.yaml','success-failure-automation.yaml',
@@ -1044,10 +1042,10 @@ class LayoutTests(unittest.TestCase):
                 result=subprocess.run([sys.executable,'-B',str(ROOT/'CleanUpInSyncoidSnapshots.py'),flag],
                                       cwd=temp,env=env,capture_output=True,text=True,timeout=10)
                 self.assertEqual(result.returncode,0,result.stderr)
-                self.assertIn('0.0.20' if flag=='--version' else 'configs/config.toml',result.stdout)
+                self.assertIn(app.__version__ if flag=='--version' else 'configs/config.toml',result.stdout)
             code=("import sys;sys.path.insert(0,"+repr(str(ROOT))+");"
                   "from modules.config_loader import load_config;"
-                  "a=load_config("+repr(str(ROOT/'configs/config.toml'))+",'cleanup');"
+                  "a=load_config("+repr(str(ROOT/'configs/config-example.toml'))+",'cleanup');"
                   "assert a.datasets_file=="+repr(str(ROOT/'configs/datasets-example'))+";"
                   "assert a.syncoid_hosts_file=="+repr(str(ROOT/'configs/hostnames-example'))+";"
                   "assert a.command=='dry-run' and a.mqtt_config is None and a.live_config is None")
@@ -1086,6 +1084,9 @@ class LayoutTests(unittest.TestCase):
             subprocess.run([git,'init','-q',temp],check=True,capture_output=True)
             (folder/'.gitignore').write_bytes((ROOT/'.gitignore').read_bytes())
             (folder/'configs').mkdir()
+            (folder/'modules').mkdir()
+            result=subprocess.run([git,'check-ignore','--','modules/config_loader.py'],cwd=temp,capture_output=True)
+            self.assertEqual(result.returncode,1,result.stdout)
             for name in ('config-example.toml','datasets-example','hostnames-example'):
                 result=subprocess.run([git,'check-ignore','--','configs/'+name],cwd=temp,capture_output=True)
                 self.assertEqual(result.returncode,1,result.stdout)

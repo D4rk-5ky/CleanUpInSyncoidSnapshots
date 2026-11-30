@@ -1,6 +1,6 @@
-# Commented code map — CleanUpInSyncoidSnapshots 0.0.20
+# Commented code map — CleanUpInSyncoidSnapshots 0.0.21
 
-This file explains the current 0.0.20 source implementation. Release changes belong in the synchronized `VERSIONING.md` and `versioning.md` files. The preserved `dist/CleanUpInSyncoidSnapshots` executable reports 0.0.16; run source for this release or build a disposable copy for a current executable.
+This file explains the current 0.0.21 source implementation. Release changes belong in the synchronized `VERSIONING.md` and `versioning.md` files. The rebuilt `dist/CleanUpInSyncoidSnapshots` executable reports 0.0.21, matching the source. The restored configuration loader is byte-identical to the file recorded in the 0.0.20 release manifest.
 
 ## `CleanUpInSyncoidSnapshots.py`
 
@@ -37,6 +37,8 @@ This file explains the current 0.0.20 source implementation. Release changes bel
 | Imported `parse_older_than` | Re-exported from `modules/config_loader.py` so existing callers/tests can still use `CleanUpInSyncoidSnapshots.parse_older_than` while parsing logic lives with configuration validation. |
 
 ## `modules/config_loader.py`
+
+Restored from the original 0.0.20 package with its recorded SHA-256 verified. The ignore-rule regression now ensures this required module remains visible to Git; layout/configuration tests use the tracked example so they work in a fresh checkout.
 
 | Function/constant | What it does and why |
 | --- | --- |
@@ -212,7 +214,7 @@ This file explains the current 0.0.20 source implementation. Release changes bel
 | `sudo python3 CleanUpInSyncoidSnapshots.py -c configs/config.toml` | Public cleanup invocation using the short configuration selector. `-c` chooses the TOML file; every cleanup/retention/reporting setting comes from it. |
 | `sudo python3 CleanUpInSyncoidSnapshots.py --config configs/config.toml` | Equivalent public cleanup invocation using the long configuration selector. |
 | `python3 CleanUpInSyncoidSnapshots.py -h` / `--help` | Displays the standard CLI help, every public flag, and examples, then exits before configuration loading, root checks, logging, or ZFS work. |
-| `python3 CleanUpInSyncoidSnapshots.py --version` | Prints `CleanUpInSyncoidSnapshots.py 0.0.20` and exits before configuration loading, logging, root checks, or ZFS work. |
+| `python3 CleanUpInSyncoidSnapshots.py --version` | Prints `CleanUpInSyncoidSnapshots.py 0.0.21` and exits before configuration loading, logging, root checks, or ZFS work. |
 | `sudo .venv/bin/python CleanUpInSyncoidSnapshots.py -c configs/config.toml` | Same cleanup invocation when using the documented virtual environment. |
 | `zfs list -H -t snapshot -o name DATASET` | Lists snapshot names for one explicit dataset in machine-readable form; no recursive traversal is requested. Checked failures are recorded and the matching cleanup continuation setting decides whether the outer loop advances to the next dataset. |
 | `zfs destroy SNAPSHOT` | Deletes exactly one selected snapshot. No `-r`, force, wildcard, or shell expansion is used. A checked failure stops work inside that dataset. If stderr contains `dataset does not exist` (case-insensitive), the outer loop follows `continue_on_missing_dataset`; otherwise it follows `continue_on_other_failures`. Either category makes the final run fail. |
@@ -223,7 +225,7 @@ This file explains the current 0.0.20 source implementation. Release changes bel
 | `.venv/bin/python -m pip install -r requirements-mqtt.txt` | Installs base requirements plus optional Paho MQTT. |
 | `./build-pyinstaller.sh` | Run in a separate disposable project copy to retain the supplied executable. Recreates a clean `.venv-build`, removes prior `build/` and `dist/`, recreates `dist/` empty, installs `requirements-build.txt`, runs the one-file PyInstaller spec with explicit build/dist paths, fails unless `dist/` contains exactly one executable named `CleanUpInSyncoidSnapshots`, then smoke-tests that executable. |
 | `sudo ./dist/CleanUpInSyncoidSnapshots -c configs/config.toml` | Runs the frozen one-file build. It accepts the same public CLI/config as source mode; Python, Paho and Tomli are bundled, while host `zfs` and optional `mail` remain external. |
-| `./dist/CleanUpInSyncoidSnapshots --help` / `--version` | Smoke-safe help/version actions on the frozen build. The preserved supplied binary reports 0.0.16; a rebuild from current source reports 0.0.20. |
+| `./dist/CleanUpInSyncoidSnapshots --help` / `--version` | Smoke-safe help/version actions on the frozen build. The rebuilt binary and current source both report 0.0.21. |
 | `cp configs/config-example.toml configs/config.toml` | Creates a local editable config from the complete reference. |
 | `chmod 600 configs/config.toml` | Protects a config that may hold MQTT credentials and mail destinations. |
 | `python3 -B -m unittest discover -s tests -v` | Runs safe regression tests; ZFS/mail are mocked, and real MQTT tests use loopback only. |
@@ -234,14 +236,14 @@ This file explains the current 0.0.20 source implementation. Release changes bel
 | --- | --- |
 | `CleanUpInSyncoidSnapshots.py` | Public application entry point and retained cleanup/email/log logic. |
 | `modules/config_loader.py` | Single-TOML parsing and validation boundary before destructive work. |
-| `configs/config-example.toml` | Identical to distributed `configs/config.toml`; complete commented reference for every supported runtime setting. |
+| `configs/config-example.toml` | Tracked reference; copied to `configs/config.toml` in the release ZIP. Complete commented reference for every supported runtime setting. |
 | `modules/mqtt_notifications.py` | Optional status-report validation and isolated publisher. |
 | `requirements.txt` | Python 3.10 TOML parser compatibility dependency. |
 | `requirements-mqtt.txt` | Optional Paho dependency plus base requirements. |
 | `requirements-build.txt` | PyInstaller build environment requirements: runtime MQTT dependency set, forced Tomli fallback, and PyInstaller itself. |
 | `CleanUpInSyncoidSnapshots.spec` | One-file PyInstaller definition. Explicit hidden-import collection includes all Paho and Tomli submodules; project/stdlib modules are discovered normally. |
 | `build-pyinstaller.sh` | Build helper that recreates the isolated build venv and leaves the final executable at `dist/CleanUpInSyncoidSnapshots`, then smoke-tests it. |
-| `dist/` | Generated final executable output directory. It is intentionally ignored by Git, recreated for builds, and included in this release ZIP with the preserved 0.0.16 executable. Source reports 0.0.20; rebuilding in a disposable copy replaces its binary. Runtime logs are created only when running cleanup. |
+| `dist/` | Generated final executable output directory. It is intentionally ignored by Git, recreated for builds, and included in this release ZIP with the rebuilt 0.0.21 executable. Rebuilding in a disposable copy replaces its binary. Runtime logs are created only when running cleanup. |
 | `configs/datasets-example` | Original dataset-list example. |
 | `configs/hostnames-example` | Original hostname-list example. |
 | `examples/CleanUpInSyncoidSnapshots-mqtt-persistent-notification.yaml` | Receive-only example blueprint for final MQTT reports. |
@@ -251,7 +253,7 @@ This file explains the current 0.0.20 source implementation. Release changes bel
 | `VERIFICATION.md` | Evidence and test limitations for the packaged release. |
 | `PACKAGE_MANIFEST.json` | Original-relative path comparison and SHA-256 hashes for the packaged files, plus unchanged/modified/added classifications. The manifest excludes its own hash to avoid a circular digest; ZIP integrity and the external archive checksum cover it. |
 | `DISCLAIMER.md` | Existing liability/data-loss warning. |
-| `.gitignore` | Keeps local runtime TOML/input files, logs, Python caches, virtual environments, and build outputs out of commits while explicitly preserving `configs/config-example.toml`. |
+| `.gitignore` | Keeps local runtime TOML/input files, logs, Python caches, virtual environments, and build outputs out of commits while explicitly preserving `configs/config-example.toml` and the required `modules/config_loader.py`. |
 | `.github/CODEOWNERS` | Existing repository ownership metadata. |
 
 ## Safety boundaries retained

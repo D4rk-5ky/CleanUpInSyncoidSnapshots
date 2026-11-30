@@ -2,9 +2,9 @@
 
 CleanUpInSyncoidSnapshots removes matching Syncoid-created ZFS snapshots, can preview the exact deletion set first, produces a final dry-run report, prunes its own log groups with the same retention settings, and can optionally send email and typed MQTT completion reports, and offers independent Home Assistant live preview of snapshot decisions and deletions.
 
-Current source application version: **0.0.20**. Run `python3 CleanUpInSyncoidSnapshots.py --version` to confirm it.
+Current source application version: **0.0.21**. Run `python3 CleanUpInSyncoidSnapshots.py --version` to confirm it.
 
-The included `dist/CleanUpInSyncoidSnapshots` is the preserved **0.0.16** Linux x86-64 executable. Use the Python source for the current release and its reporting integration. To produce a current standalone executable, build from a separate disposable project copy with the helper below; the helper replaces that copy's existing `dist/`. Verify the resulting executable with `--version` before installing it.
+The included `dist/CleanUpInSyncoidSnapshots` is rebuilt from the **0.0.21** source for Linux x86-64. It bundles Python and the MQTT dependencies. Built and tested on glibc 2.43; compatibility with older distributions is unverified. See `VERIFICATION.md` for details. Build on your target platform with the helper below when needed.
 
 ## Requirements
 
@@ -61,7 +61,7 @@ cp configs/config-example.toml configs/config.toml
 chmod 600 configs/config.toml
 ```
 
-The distributed `configs/config.toml` and `configs/config-example.toml` are identical safe examples. Every runtime setting is in this TOML file. Relative filesystem paths are resolved relative to the TOML file itself, not the shell's current directory.
+The release ZIP includes identical safe `configs/config.toml` and `configs/config-example.toml` examples. A Git checkout tracks only the example; create your local copy with the command above. Every runtime setting is in this TOML file. Relative filesystem paths are resolved relative to the TOML file itself, not the shell's current directory.
 
 The example defaults to `command = "dry-run"`, with both mail and MQTT disabled.
 
@@ -209,7 +209,7 @@ To display the installed application version without running cleanup:
 python3 CleanUpInSyncoidSnapshots.py --version
 ```
 
-The preserved frozen executable exposes the same CLI; its `--version` reports 0.0.16:
+The rebuilt frozen executable exposes the same CLI; its `--version` reports 0.0.21:
 
 ```bash
 ./dist/CleanUpInSyncoidSnapshots --help
@@ -331,7 +331,7 @@ A final MQTT message is JSON with these fields:
   "command": "delete",
   "dry_run": false,
   "comment": "",
-  "version": "0.0.20",
+  "version": "0.0.21",
   "timestamp": "2026-10-27T12:00:00+00:00",
   "host": "nas-host",
   "run_id": "unique-run-identifier",
@@ -395,7 +395,7 @@ Runtime helpers are in `modules/`, the distributed configuration/input examples 
 - `requirements-build.txt` - complete PyInstaller build dependency set, including MQTT and the TOML fallback.
 - `CleanUpInSyncoidSnapshots.spec` - one-file PyInstaller specification that explicitly collects Paho and Tomli runtime modules.
 - `build-pyinstaller.sh` - reproducible build helper; creates the build venv, recreates `dist/` empty, and fails unless the only final entry is `dist/CleanUpInSyncoidSnapshots`.
-- `dist/` - contains the preserved executable identified above; generated final-output directory when building. It is ignored by Git, deleted/recreated empty on every build, and must contain only `CleanUpInSyncoidSnapshots` when the build succeeds.
+- `dist/` - contains the rebuilt executable identified above; generated final-output directory when building. It is ignored by Git, deleted/recreated empty on every build, and must contain only `CleanUpInSyncoidSnapshots` when the build succeeds.
 - `configs/datasets-example`, `configs/hostnames-example` - input-file examples.
 - `examples/` - receive-only Home Assistant MQTT notification blueprint.
 - `tests/test_project.py` - regression tests with ZFS/mail mocked and optional loopback MQTT integration tests.

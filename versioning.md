@@ -14,6 +14,16 @@ and explain how to run the current source or rebuild in a disposable copy.
 The initial historical archive had no version identifier or version history. It is the
 unversioned baseline; 0.0.1 is the first numbered release, with no invented prior releases.
 
+## 0.0.21 — 2026-11-30
+
+- Restore modules/config_loader.py exactly from the original 0.0.20 release file, verified against that release's PACKAGE_MANIFEST.json SHA-256. This restores source startup, TOML validation and reporting configuration without redesigning their behavior.
+- Add a precise .gitignore exception for modules/config_loader.py so the broad config* rule cannot hide this required source module. Keep private local configuration ignored.
+- Make existing configuration/layout tests use the tracked config-example.toml, assert the active application version, and extend the real Git ignore-rule regression to cover the restored module. A fresh checkout no longer needs an ignored local config merely to run tests.
+- Increment source/config/docs from 0.0.20 to 0.0.21 and rebuild the Linux x86-64 one-file executable with the existing PyInstaller helper/spec.
+- Update current README and code map, verification results and package manifest. Include complete source, restored module, safe configuration copies and rebuilt executable in the release ZIP; preserve the disclaimer text and all prior history entries.
+
+Snapshot selection, retention, root enforcement, dry-run behavior, failure continuation and notification policies are unchanged. The prior privacy cleanup remains intact; existing MQTT topics are preserved.
+
 ## 0.0.20 — 2026-10-27
 
 - Increment source version from 0.0.19 to 0.0.20, exactly one patch step.
