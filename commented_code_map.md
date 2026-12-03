@@ -1,6 +1,6 @@
-# Commented code map — CleanUpInSyncoidSnapshots 0.0.21
+# Commented code map — CleanUpInSyncoidSnapshots 0.0.22
 
-This file explains the current 0.0.21 source implementation. Release changes belong in the synchronized `VERSIONING.md` and `versioning.md` files. The rebuilt `dist/CleanUpInSyncoidSnapshots` executable reports 0.0.21, matching the source. The restored configuration loader is byte-identical to the file recorded in the 0.0.20 release manifest.
+This file explains the current 0.0.22 source implementation. Release changes belong in the synchronized `VERSIONING.md` and `versioning.md` files. The rebuilt `dist/CleanUpInSyncoidSnapshots` executable reports 0.0.22, matching the source. The restored configuration loader is byte-identical to the file recorded in the 0.0.20 release manifest.
 
 ## `CleanUpInSyncoidSnapshots.py`
 
@@ -91,7 +91,7 @@ Restored from the original 0.0.20 package with its recorded SHA-256 verified. Th
 | `test_cli_rejects_old_operational_options` | Confirms an old operational CLI option is rejected and cleanup is not called. |
 | `test_cli_help_is_available_without_cleanup` | Confirms standard `-h/--help` is available, documents `--version` plus both configuration spellings, shows examples, exits 0, checks the safety/mode guidance, tolerates equivalent metavar formatting across Python versions, and never loads configuration or enters cleanup. |
 | `test_cli_version_is_available_without_cleanup` | Confirms `--version` prints the current application version, exits 0, and never enters cleanup or configuration loading. |
-| `test_gitignore_keeps_examples_and_excludes_release_artifacts` | Guards the release rules that shipped examples remain explicitly unignored, malformed spaced negation rules are absent, and Python cache/build/temp artifacts are covered by repository ignore patterns. |
+| `test_gitignore_keeps_examples_and_excludes_release_artifacts` | Checks that example files and the delivered executable are allowed while virtual environments, build intermediates, caches and extra dist files are ignored. |
 | `test_cli_long_config_alias_loads_same_toml` | Confirms `--config CONFIG` loads the same TOML path and reaches the same cleanup lifecycle as `-c CONFIG`. |
 
 ### `MqttConfigTests`
@@ -131,7 +131,7 @@ Restored from the original 0.0.20 package with its recorded SHA-256 verified. Th
 | `test_frozen_runtime_paths_use_real_executable_directory` | Confirms one-file builds use the installed executable directory, not PyInstaller's temporary extraction directory, for persistent runtime paths and default naming. |
 | `test_frozen_mqtt_worker_relaunches_same_executable_with_private_marker` | Confirms frozen MQTT delivery relaunches the same executable, uses the private worker marker, sends report/config through stdin, and does not place credentials on argv. |
 | `test_internal_frozen_worker_bypasses_public_cli_parser` | Confirms the private frozen worker route calls `publish_worker` directly and never enters normal config loading or public argument parsing. |
-| `test_pyinstaller_build_files_bundle_runtime_dependencies` | Confirms build requirements include MQTT, Tomli and PyInstaller; the spec explicitly collects Paho/Tomli modules; and the build script starts with an empty `dist/`, explicitly targets that directory, enforces that the only final entry is the executable, and smoke-tests it without a second `bin/` copy. |
+| `test_pyinstaller_build_files_bundle_runtime_dependencies` | Confirms `dependencies.txt` includes MQTT, Tomli and PyInstaller and the legacy build requirements include it; the spec explicitly collects Paho/Tomli modules; and the build script starts with an empty `dist/`, explicitly targets that directory, enforces that the only final entry is the executable, and smoke-tests it without a second `bin/` copy. |
 
 ### `BlueprintTests`
 
@@ -214,7 +214,7 @@ Restored from the original 0.0.20 package with its recorded SHA-256 verified. Th
 | `sudo python3 CleanUpInSyncoidSnapshots.py -c configs/config.toml` | Public cleanup invocation using the short configuration selector. `-c` chooses the TOML file; every cleanup/retention/reporting setting comes from it. |
 | `sudo python3 CleanUpInSyncoidSnapshots.py --config configs/config.toml` | Equivalent public cleanup invocation using the long configuration selector. |
 | `python3 CleanUpInSyncoidSnapshots.py -h` / `--help` | Displays the standard CLI help, every public flag, and examples, then exits before configuration loading, root checks, logging, or ZFS work. |
-| `python3 CleanUpInSyncoidSnapshots.py --version` | Prints `CleanUpInSyncoidSnapshots.py 0.0.21` and exits before configuration loading, logging, root checks, or ZFS work. |
+| `python3 CleanUpInSyncoidSnapshots.py --version` | Prints `CleanUpInSyncoidSnapshots.py 0.0.22` and exits before configuration loading, logging, root checks, or ZFS work. |
 | `sudo .venv/bin/python CleanUpInSyncoidSnapshots.py -c configs/config.toml` | Same cleanup invocation when using the documented virtual environment. |
 | `zfs list -H -t snapshot -o name DATASET` | Lists snapshot names for one explicit dataset in machine-readable form; no recursive traversal is requested. Checked failures are recorded and the matching cleanup continuation setting decides whether the outer loop advances to the next dataset. |
 | `zfs destroy SNAPSHOT` | Deletes exactly one selected snapshot. No `-r`, force, wildcard, or shell expansion is used. A checked failure stops work inside that dataset. If stderr contains `dataset does not exist` (case-insensitive), the outer loop follows `continue_on_missing_dataset`; otherwise it follows `continue_on_other_failures`. Either category makes the final run fail. |
@@ -223,9 +223,14 @@ Restored from the original 0.0.20 package with its recorded SHA-256 verified. Th
 | `python3 -m venv .venv` | Creates an isolated Python environment when desired. |
 | `.venv/bin/python -m pip install -r requirements.txt` | Installs `tomli` only when Python <3.11 requires it. |
 | `.venv/bin/python -m pip install -r requirements-mqtt.txt` | Installs base requirements plus optional Paho MQTT. |
-| `./build-pyinstaller.sh` | Run in a separate disposable project copy to retain the supplied executable. Recreates a clean `.venv-build`, removes prior `build/` and `dist/`, recreates `dist/` empty, installs `requirements-build.txt`, runs the one-file PyInstaller spec with explicit build/dist paths, fails unless `dist/` contains exactly one executable named `CleanUpInSyncoidSnapshots`, then smoke-tests that executable. |
+| `python3 -m venv .venv-build` / `source .venv-build/bin/activate` | Creates and activates the isolated build environment. |
+| `python -m pip install -r dependencies.txt` | Installs the complete build dependency set in the active venv. |
+| `python -m PyInstaller --clean --noconfirm --distpath dist --workpath build CleanUpInSyncoidSnapshots.spec` | Builds the one-file executable with the active venv, separating intermediates from final output. |
+| `deactivate` | Leaves the active venv after building/testing. |
+| `sudo apt install python3 python3-venv binutils` | Installs OS build prerequisites on Debian/Ubuntu when needed. |
+| `./build-pyinstaller.sh` | Run in a separate disposable project copy to retain the supplied executable. Recreates a clean `.venv-build`, removes prior `build/` and `dist/`, recreates `dist/` empty, installs `dependencies.txt`, runs the one-file PyInstaller spec with explicit build/dist paths, fails unless `dist/` contains exactly one executable named `CleanUpInSyncoidSnapshots`, then smoke-tests that executable. |
 | `sudo ./dist/CleanUpInSyncoidSnapshots -c configs/config.toml` | Runs the frozen one-file build. It accepts the same public CLI/config as source mode; Python, Paho and Tomli are bundled, while host `zfs` and optional `mail` remain external. |
-| `./dist/CleanUpInSyncoidSnapshots --help` / `--version` | Smoke-safe help/version actions on the frozen build. The rebuilt binary and current source both report 0.0.21. |
+| `./dist/CleanUpInSyncoidSnapshots --help` / `--version` | Smoke-safe help/version actions on the frozen build. The rebuilt binary and current source both report 0.0.22. |
 | `cp configs/config-example.toml configs/config.toml` | Creates a local editable config from the complete reference. |
 | `chmod 600 configs/config.toml` | Protects a config that may hold MQTT credentials and mail destinations. |
 | `python3 -B -m unittest discover -s tests -v` | Runs safe regression tests; ZFS/mail are mocked, and real MQTT tests use loopback only. |
@@ -240,10 +245,11 @@ Restored from the original 0.0.20 package with its recorded SHA-256 verified. Th
 | `modules/mqtt_notifications.py` | Optional status-report validation and isolated publisher. |
 | `requirements.txt` | Python 3.10 TOML parser compatibility dependency. |
 | `requirements-mqtt.txt` | Optional Paho dependency plus base requirements. |
-| `requirements-build.txt` | PyInstaller build environment requirements: runtime MQTT dependency set, forced Tomli fallback, and PyInstaller itself. |
+| `dependencies.txt` | Complete build dependency entry point: includes MQTT/base requirements, forces Tomli for bundling, and installs PyInstaller plus Jinja2/PyYAML for the regression suite. |
+| `requirements-build.txt` | Compatibility include of `dependencies.txt` for existing build callers. |
 | `CleanUpInSyncoidSnapshots.spec` | One-file PyInstaller definition. Explicit hidden-import collection includes all Paho and Tomli submodules; project/stdlib modules are discovered normally. |
 | `build-pyinstaller.sh` | Build helper that recreates the isolated build venv and leaves the final executable at `dist/CleanUpInSyncoidSnapshots`, then smoke-tests it. |
-| `dist/` | Generated final executable output directory. It is intentionally ignored by Git, recreated for builds, and included in this release ZIP with the rebuilt 0.0.21 executable. Rebuilding in a disposable copy replaces its binary. Runtime logs are created only when running cleanup. |
+| `dist/` | Generated final executable output directory. Only the delivered `CleanUpInSyncoidSnapshots` executable is allowed in Git; other contents are ignored. The helper recreates this directory for builds. Runtime logs are created only when running cleanup. |
 | `configs/datasets-example` | Original dataset-list example. |
 | `configs/hostnames-example` | Original hostname-list example. |
 | `examples/CleanUpInSyncoidSnapshots-mqtt-persistent-notification.yaml` | Receive-only example blueprint for final MQTT reports. |
@@ -251,7 +257,7 @@ Restored from the original 0.0.20 package with its recorded SHA-256 verified. Th
 | `README.md` | Current usage/configuration documentation only. |
 | `VERSIONING.md`, `versioning.md` | Byte-identical complete release history and version policy; update both together to support either requested filename. |
 | `VERIFICATION.md` | Evidence and test limitations for the packaged release. |
-| `PACKAGE_MANIFEST.json` | Original-relative path comparison and SHA-256 hashes for the packaged files, plus unchanged/modified/added classifications. The manifest excludes its own hash to avoid a circular digest; ZIP integrity and the external archive checksum cover it. |
+| `PACKAGE_MANIFEST.json` | Comparison against the main commit used as the new Next baseline and SHA-256 hashes for tracked deliverables, including unchanged/modified/added classifications. The manifest excludes its own hash to avoid a circular digest. |
 | `DISCLAIMER.md` | Existing liability/data-loss warning. |
 | `.gitignore` | Keeps local runtime TOML/input files, logs, Python caches, virtual environments, and build outputs out of commits while explicitly preserving `configs/config-example.toml` and the required `modules/config_loader.py`. |
 | `.github/CODEOWNERS` | Existing repository ownership metadata. |
@@ -271,7 +277,7 @@ Restored from the original 0.0.20 package with its recorded SHA-256 verified. Th
 
 `CleanUpInSyncoidSnapshots.spec` uses `collect_submodules` to include optional MQTT and TOML fallback modules. `Analysis` resolves the entry point, imports, and dependencies; `PYZ` bundles Python modules; `EXE` creates the console one-file executable. No runtime config or secrets are embedded.
 
-`build-pyinstaller.sh` uses `cd` to select its own project directory, reads optional `PYTHON_BIN` and `VENV_DIR` overrides (defaults: `python3` and `.venv-build`), and removes the selected virtualenv, `build/`, and `dist/` with `rm -rf` before recreating output with `mkdir -p`. Supply a dedicated disposable build-venv path if overriding `VENV_DIR`. `python -m venv` creates isolation; `python -m pip install -r requirements-build.txt` installs the declared build dependencies. `pyinstaller --clean --noconfirm --distpath ... --workpath ... SPEC` clears its working cache, replaces output, and separates final output from build intermediates. `find` and `mapfile` enumerate every direct output entry, including hidden entries; shell count/path/regular-file/executable checks reject extra or invalid output. The executable's `--version` and `--help` smoke checks run before success is printed. `set -euo pipefail` aborts on failed commands, undefined variables, and pipeline errors.
+`build-pyinstaller.sh` uses `cd` to select its own project directory, reads optional `PYTHON_BIN` and `VENV_DIR` overrides (defaults: `python3` and `.venv-build`), and removes the selected virtualenv, `build/`, and `dist/` with `rm -rf` before recreating output with `mkdir -p`. Supply a dedicated disposable build-venv path if overriding `VENV_DIR`. `python -m venv` creates isolation; `python -m pip install -r dependencies.txt` installs the declared build dependencies. `pyinstaller --clean --noconfirm --distpath ... --workpath ... SPEC` clears its working cache, replaces output, and separates final output from build intermediates. `find` and `mapfile` enumerate every direct output entry, including hidden entries; shell count/path/regular-file/executable checks reject extra or invalid output. The executable's `--version` and `--help` smoke checks run before success is printed. `set -euo pipefail` aborts on failed commands, undefined variables, and pipeline errors.
 
 The Home Assistant blueprint's `trigger: mqtt` receives reports for one exact configured topic. Its template conditions validate the application/status and apply notification preferences. `persistent_notification.create` displays a report, optionally reusing `notification_id`; it performs no cleanup commands.
 

@@ -1,4 +1,4 @@
-# CleanUpInSyncoidSnapshots 0.0.21 source configuration example.
+# CleanUpInSyncoidSnapshots 0.0.22 source configuration example.
 # From the project root, edit configs/config.toml (or copy this example there)
 # and run with either equivalent flag. Input examples stay beside this TOML:
 #   sudo python3 CleanUpInSyncoidSnapshots.py -c configs/config.toml

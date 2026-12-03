@@ -21,12 +21,15 @@ __pycache__/
 .cache/
 .tox/
 .nox/
+# Local Python environments and temporary build output.
 .venv/
 .venv-build/
 venv/
 env/
 build/
-dist/
+# Keep only the delivered executable under dist/.
+/dist/*
+!/dist/CleanUpInSyncoidSnapshots
 *.egg-info/
 .coverage
 htmlcov/
