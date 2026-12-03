@@ -1,255 +1,251 @@
 {
   "project": "CleanUpInSyncoidSnapshots",
-  "version": "0.0.21",
-  "executable_version": "0.0.21",
-  "date": "2026-11-30",
-  "archive_root": "CleanUpInSyncoidSnapshots-0.0.21",
-  "baseline_cleaned_commit": "1d2a6f4ee321d0eb22ce97677c3bc8f548da24ca",
-  "packaged_file_count": 29,
-  "restored_module_sha256": "4c04aca776b95421ce105a2c1a35c0c074c8588499a9796e97761110403b8587",
-  "packaging_only_addition": "configs/config.toml is an exact safe copy of configs/config-example.toml; it remains ignored in Git.",
-  "removed_baseline_files": [],
-  "excluded_untracked_content": [
-    ".git",
-    "__pycache__",
-    "*.pyc",
-    "*.pyo",
-    "virtual environments",
-    "build intermediates",
-    "real logs/runtime state",
-    "private backup",
-    "audit scratch files"
-  ],
+  "version": "0.0.22",
+  "executable_version": "0.0.22",
+  "verification_date": "2026-12-03",
+  "branch": "CleanUpInSyncoidSnapshots-Next",
+  "baseline_main_commit": "bb883c573c6f77e0ec01bcafe1d10e3b069731ec",
+  "file_count": 29,
+  "comparison": {
+    "missing_paths": [],
+    "added": [
+      "dependencies.txt"
+    ],
+    "modified": [
+      ".gitignore",
+      "CleanUpInSyncoidSnapshots.py",
+      "PACKAGE_MANIFEST.json",
+      "README.md",
+      "VERIFICATION.md",
+      "VERSIONING.md",
+      "build-pyinstaller.sh",
+      "commented_code_map.md",
+      "configs/config-example.toml",
+      "dist/CleanUpInSyncoidSnapshots",
+      "requirements-build.txt",
+      "tests/test_project.py",
+      "versioning.md"
+    ],
+    "unchanged": [
+      ".github/CODEOWNERS",
+      "CleanUpInSyncoidSnapshots.spec",
+      "DISCLAIMER.md",
+      "configs/datasets-example",
+      "configs/hostnames-example",
+      "examples/CleanUpInSyncoidSnapshots-mqtt-persistent-notification.yaml",
+      "examples/live-preview-card.yaml",
+      "examples/success-failure-automation.yaml",
+      "modules/__init__.py",
+      "modules/config_loader.py",
+      "modules/mqtt_notifications.py",
+      "modules/mqtt_reporting.py",
+      "requirements-mqtt.txt",
+      "requirements.txt",
+      "tests/test_mqtt_reporting.py"
+    ]
+  },
+  "hash_note": "Every tracked deliverable is listed. PACKAGE_MANIFEST.json excludes its own hash and size to avoid circular metadata.",
   "files": [
     {
       "path": ".github/CODEOWNERS",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "8e348ed87081e5c65b05319836db22ddf974567a46dc45ae0d8b91a404c4b1c5",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 11,
-      "sha256": "8e348ed87081e5c65b05319836db22ddf974567a46dc45ae0d8b91a404c4b1c5",
-      "unix_mode": 436
+      "sha256": "8e348ed87081e5c65b05319836db22ddf974567a46dc45ae0d8b91a404c4b1c5"
     },
     {
       "path": ".gitignore",
-      "status_vs_baseline": "modified",
-      "previous_sha256": "c0a849d9a71c9b7e7ee4f94c3b040d78763665c45c7155327b34de360702eb94",
-      "size": 388,
-      "sha256": "305f95dd5a698c3b271814de119e631f8e35a0b2fa092eb27d74024a0e3f9659",
-      "unix_mode": 436
+      "mode": "0664",
+      "status_vs_main": "modified",
+      "size": 529,
+      "sha256": "be6ec65b3a7a8e9df11d1f5f4356d212540b2ba6a1b0acb427a1de646cdb260b"
     },
     {
       "path": "CleanUpInSyncoidSnapshots.py",
-      "status_vs_baseline": "modified",
-      "previous_sha256": "244b491540c7c6e638e9812d13823b42b0f13bcc9cf589e6dfd75aaf0d7c5638",
+      "mode": "0775",
+      "status_vs_main": "modified",
       "size": 38497,
-      "sha256": "73da500af9b9f30287355c3061ad6dd71f79b27a458061ab657b9580169bfc06",
-      "unix_mode": 509
+      "sha256": "f31b476820298ada5a13675b27872b11dc33e7463b366999b40d0de9b82f3414"
     },
     {
       "path": "CleanUpInSyncoidSnapshots.spec",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "e40fe64c2c0d72e6fbaa77e98d2c343d79ddf98582359a0ecac8b835d2f87409",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 948,
-      "sha256": "e40fe64c2c0d72e6fbaa77e98d2c343d79ddf98582359a0ecac8b835d2f87409",
-      "unix_mode": 436
+      "sha256": "e40fe64c2c0d72e6fbaa77e98d2c343d79ddf98582359a0ecac8b835d2f87409"
     },
     {
       "path": "DISCLAIMER.md",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "8d4d394f672efda9654d6bbae4fc031a2298e83928df9c4ec627401fb89a0e84",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 1634,
-      "sha256": "8d4d394f672efda9654d6bbae4fc031a2298e83928df9c4ec627401fb89a0e84",
-      "unix_mode": 436
+      "sha256": "8d4d394f672efda9654d6bbae4fc031a2298e83928df9c4ec627401fb89a0e84"
     },
     {
       "path": "PACKAGE_MANIFEST.json",
-      "status_vs_baseline": "modified",
-      "self_hash_omitted": true,
-      "unix_mode": 436
+      "mode": "0664",
+      "status_vs_main": "modified"
     },
     {
       "path": "README.md",
-      "status_vs_baseline": "modified",
-      "previous_sha256": "0c3807b774b43f09e63ed9a06c52dac028b1210733c2a558405e316c72f85604",
-      "size": 30999,
-      "sha256": "7b1cf73f34fdd433f1322ed40155345d3aa848e35334074547f014c58aa11385",
-      "unix_mode": 436
+      "mode": "0664",
+      "status_vs_main": "modified",
+      "size": 32273,
+      "sha256": "13158f9bf16f0c0687e617e27a62469380af36d34d99c8574cea63fd339c976c"
     },
     {
       "path": "VERIFICATION.md",
-      "status_vs_baseline": "modified",
-      "previous_sha256": "a9f731066435717a80a7c7ca2c332f5d21cb24f8569c5b979d17e5c785e4d72c",
-      "size": 3782,
-      "sha256": "09387172f4a555ae5b2471664f7604f26c4844a266678987c43e53afee12a21c",
-      "unix_mode": 436
+      "mode": "0664",
+      "status_vs_main": "modified",
+      "size": 4041,
+      "sha256": "36a83f898e41eaece9b608d5cffa99ad4dc571868a9358a7f498349c7d034b5e"
     },
     {
       "path": "VERSIONING.md",
-      "status_vs_baseline": "modified",
-      "previous_sha256": "08c1d5d0f97afcc67cc60bbe548427be4eb89129aa5c0a9feeecb6c12a6bcd7e",
-      "size": 48751,
-      "sha256": "b575c2ce90f608c0fa96d3058dad3cedb67db4e990b14fd5efe21dd97f5fb301",
-      "unix_mode": 436
+      "mode": "0664",
+      "status_vs_main": "modified",
+      "size": 49926,
+      "sha256": "8c0620f032b2e0c380ce1b9adea4fd499ddca100025684f0b48f7d61746941ac"
     },
     {
       "path": "build-pyinstaller.sh",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "2c36da8432709fdcfd48df35c100f47abc3fadf47aeeb9af741f7f9eebbf6f96",
-      "size": 1370,
-      "sha256": "2c36da8432709fdcfd48df35c100f47abc3fadf47aeeb9af741f7f9eebbf6f96",
-      "unix_mode": 509
+      "mode": "0775",
+      "status_vs_main": "modified",
+      "size": 1364,
+      "sha256": "0847d58e972c4e1e3f76c291c2ffaa081e2a50232b320bbd67477481c250a13d"
     },
     {
       "path": "commented_code_map.md",
-      "status_vs_baseline": "modified",
-      "previous_sha256": "4e80a231217a33220099326144ab895ffe3a7b8889ab92e588d22fdf7ad4485f",
-      "size": 65962,
-      "sha256": "50cfba4579be43368fe972e1d926bec2e398112e937d91ab14041b6d823b9df3",
-      "unix_mode": 436
+      "mode": "0664",
+      "status_vs_main": "modified",
+      "size": 66684,
+      "sha256": "0c66fe9933789aaa13af8d6b1ba749c3503d582a37dd27b6347378400504df6a"
     },
     {
       "path": "configs/config-example.toml",
-      "status_vs_baseline": "modified",
-      "previous_sha256": "94e4c74869d6a20f94a25bc28d50753307a5fa6edc4ab44aad2ca6d7f9fc16d1",
+      "mode": "0664",
+      "status_vs_main": "modified",
       "size": 8298,
-      "sha256": "30f916fa700c4993b6455c5700aefadb797b6192784c60548752b77da7fabcb2",
-      "unix_mode": 436
-    },
-    {
-      "path": "configs/config.toml",
-      "status_vs_baseline": "added",
-      "previous_sha256": null,
-      "size": 8298,
-      "sha256": "30f916fa700c4993b6455c5700aefadb797b6192784c60548752b77da7fabcb2",
-      "unix_mode": 420
+      "sha256": "ca29f1c590361f9acb51387f469dd7437507a23e112bd6ecf6a219f03da24f8a"
     },
     {
       "path": "configs/datasets-example",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "339f567eacee30e2951d0f86fd452c8203abfd7fff20227831636f69b4223c07",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 1195,
-      "sha256": "339f567eacee30e2951d0f86fd452c8203abfd7fff20227831636f69b4223c07",
-      "unix_mode": 436
+      "sha256": "339f567eacee30e2951d0f86fd452c8203abfd7fff20227831636f69b4223c07"
     },
     {
       "path": "configs/hostnames-example",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "8f1f0466fc41bb150b4a15c1bc827805b86d72882bf2a2aaea2698dae6018027",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 12,
-      "sha256": "8f1f0466fc41bb150b4a15c1bc827805b86d72882bf2a2aaea2698dae6018027",
-      "unix_mode": 436
+      "sha256": "8f1f0466fc41bb150b4a15c1bc827805b86d72882bf2a2aaea2698dae6018027"
+    },
+    {
+      "path": "dependencies.txt",
+      "mode": "0664",
+      "status_vs_main": "added",
+      "size": 384,
+      "sha256": "358f6f971587388a303880384d8c0dc9216b4029759b606d2471bc5d05f1585b"
     },
     {
       "path": "dist/CleanUpInSyncoidSnapshots",
-      "status_vs_baseline": "modified",
-      "previous_sha256": "e4b450b7ad507dde5d10a733de620dfd80867fe32eb9677ec55f40d2fb9647b7",
-      "size": 9706968,
-      "sha256": "caafda412e8e3ea4898a2fb4b61e62c9d545d57a57cd2512702a58099dfc916d",
-      "unix_mode": 493
+      "mode": "0755",
+      "status_vs_main": "modified",
+      "size": 9715552,
+      "sha256": "23393d9ac85486f32047ba33d36ff080321a65abe90497f9dada5c1e60d8b633"
     },
     {
       "path": "examples/CleanUpInSyncoidSnapshots-mqtt-persistent-notification.yaml",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "caf4259aa6c9f16527a0ff68a713b5e38391ecd9bb11b4105d933d141da46f50",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 7179,
-      "sha256": "caf4259aa6c9f16527a0ff68a713b5e38391ecd9bb11b4105d933d141da46f50",
-      "unix_mode": 436
+      "sha256": "caf4259aa6c9f16527a0ff68a713b5e38391ecd9bb11b4105d933d141da46f50"
     },
     {
       "path": "examples/live-preview-card.yaml",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "8056fb882bf376eae349ec4a3bf3c8d57d944158adce3a9b77cd34670b1f7287",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 10059,
-      "sha256": "8056fb882bf376eae349ec4a3bf3c8d57d944158adce3a9b77cd34670b1f7287",
-      "unix_mode": 436
+      "sha256": "8056fb882bf376eae349ec4a3bf3c8d57d944158adce3a9b77cd34670b1f7287"
     },
     {
       "path": "examples/success-failure-automation.yaml",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "c3c6d834f56d76c4cd973b6415276066acafd144db1fad34cbdf220b4c4ba98f",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 3671,
-      "sha256": "c3c6d834f56d76c4cd973b6415276066acafd144db1fad34cbdf220b4c4ba98f",
-      "unix_mode": 436
+      "sha256": "c3c6d834f56d76c4cd973b6415276066acafd144db1fad34cbdf220b4c4ba98f"
     },
     {
       "path": "modules/__init__.py",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "e2955bf58d86c7f42997d7d94d0909b5cfd9d609a4eb228c24630e7439be1be1",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 75,
-      "sha256": "e2955bf58d86c7f42997d7d94d0909b5cfd9d609a4eb228c24630e7439be1be1",
-      "unix_mode": 436
+      "sha256": "e2955bf58d86c7f42997d7d94d0909b5cfd9d609a4eb228c24630e7439be1be1"
     },
     {
       "path": "modules/config_loader.py",
-      "status_vs_baseline": "added",
-      "previous_sha256": null,
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 8066,
-      "sha256": "4c04aca776b95421ce105a2c1a35c0c074c8588499a9796e97761110403b8587",
-      "unix_mode": 436
+      "sha256": "4c04aca776b95421ce105a2c1a35c0c074c8588499a9796e97761110403b8587"
     },
     {
       "path": "modules/mqtt_notifications.py",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "f88e57ec6c8f2ba061444550f1bbd06b1a8687358c9a9316901be53e7afa5893",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 8778,
-      "sha256": "f88e57ec6c8f2ba061444550f1bbd06b1a8687358c9a9316901be53e7afa5893",
-      "unix_mode": 436
+      "sha256": "f88e57ec6c8f2ba061444550f1bbd06b1a8687358c9a9316901be53e7afa5893"
     },
     {
       "path": "modules/mqtt_reporting.py",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "259ab3d36aa35455abd3eba43822a7bcb1bb297071710e78b1ee00761f832bce",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 43761,
-      "sha256": "259ab3d36aa35455abd3eba43822a7bcb1bb297071710e78b1ee00761f832bce",
-      "unix_mode": 436
+      "sha256": "259ab3d36aa35455abd3eba43822a7bcb1bb297071710e78b1ee00761f832bce"
     },
     {
       "path": "requirements-build.txt",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "8b806fd2e81f69538c070be754632cffbd942135d30138ec81bd0f5bda39d57e",
-      "size": 274,
-      "sha256": "8b806fd2e81f69538c070be754632cffbd942135d30138ec81bd0f5bda39d57e",
-      "unix_mode": 436
+      "mode": "0664",
+      "status_vs_main": "modified",
+      "size": 106,
+      "sha256": "84f634ea488f0eb9ec7063a4beb03517327cbfe5fd011be0e61fd62cd32a0075"
     },
     {
       "path": "requirements-mqtt.txt",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "e9712475edb341c4595620756ae5dcd1515e9501cf8b006864ad30b50988ee84",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 140,
-      "sha256": "e9712475edb341c4595620756ae5dcd1515e9501cf8b006864ad30b50988ee84",
-      "unix_mode": 436
+      "sha256": "e9712475edb341c4595620756ae5dcd1515e9501cf8b006864ad30b50988ee84"
     },
     {
       "path": "requirements.txt",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "93cd68b15bf49a279295513ab41af0c0dd611d264c28e26383f21c6195208721",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 124,
-      "sha256": "93cd68b15bf49a279295513ab41af0c0dd611d264c28e26383f21c6195208721",
-      "unix_mode": 436
+      "sha256": "93cd68b15bf49a279295513ab41af0c0dd611d264c28e26383f21c6195208721"
     },
     {
       "path": "tests/test_mqtt_reporting.py",
-      "status_vs_baseline": "modified",
-      "previous_sha256": "3deb59d22608200a5d626dcda6949cb8ac37c8dc8a160896df5e812c53fb937a",
+      "mode": "0664",
+      "status_vs_main": "unchanged",
       "size": 61047,
-      "sha256": "3cb92f6fa193c52f9d4d4fdc1a6b16ec33a718b3fc3d63343440e8a346bdcd42",
-      "unix_mode": 436
+      "sha256": "3cb92f6fa193c52f9d4d4fdc1a6b16ec33a718b3fc3d63343440e8a346bdcd42"
     },
     {
       "path": "tests/test_project.py",
-      "status_vs_baseline": "unchanged",
-      "previous_sha256": "0da220879af5d650ed8376a332acf318370856f1e07661ccd2825d756e27ada8",
-      "size": 54429,
-      "sha256": "0da220879af5d650ed8376a332acf318370856f1e07661ccd2825d756e27ada8",
-      "unix_mode": 436
+      "mode": "0664",
+      "status_vs_main": "modified",
+      "size": 54603,
+      "sha256": "6317f19c0de44e947ac11ae205a17ef7b886f99f4300af0e9f6dce9675168493"
     },
     {
       "path": "versioning.md",
-      "status_vs_baseline": "modified",
-      "previous_sha256": "08c1d5d0f97afcc67cc60bbe548427be4eb89129aa5c0a9feeecb6c12a6bcd7e",
-      "size": 48751,
-      "sha256": "b575c2ce90f608c0fa96d3058dad3cedb67db4e990b14fd5efe21dd97f5fb301",
-      "unix_mode": 436
+      "mode": "0664",
+      "status_vs_main": "modified",
+      "size": 49926,
+      "sha256": "8c0620f032b2e0c380ce1b9adea4fd499ddca100025684f0b48f7d61746941ac"
     }
   ]
 }

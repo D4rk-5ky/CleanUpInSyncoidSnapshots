@@ -2,9 +2,9 @@
 
 CleanUpInSyncoidSnapshots removes matching Syncoid-created ZFS snapshots, can preview the exact deletion set first, produces a final dry-run report, prunes its own log groups with the same retention settings, and can optionally send email and typed MQTT completion reports, and offers independent Home Assistant live preview of snapshot decisions and deletions.
 
-Current source application version: **0.0.21**. Run `python3 CleanUpInSyncoidSnapshots.py --version` to confirm it.
+Current source application version: **0.0.22**. Run `python3 CleanUpInSyncoidSnapshots.py --version` to confirm it.
 
-The included `dist/CleanUpInSyncoidSnapshots` is rebuilt from the **0.0.21** source for Linux x86-64. It bundles Python and the MQTT dependencies. Built and tested on glibc 2.43; compatibility with older distributions is unverified. See `VERIFICATION.md` for details. Build on your target platform with the helper below when needed.
+The included `dist/CleanUpInSyncoidSnapshots` is rebuilt from the **0.0.22** source for Linux x86-64. It bundles Python and the MQTT dependencies. Built and tested on glibc 2.43; compatibility with older distributions is unverified. See `VERIFICATION.md` for details. Build on your target platform with the helper below when needed.
 
 ## Requirements
 
@@ -32,25 +32,49 @@ If MQTT will be enabled, install its optional dependency as well:
 
 ## Standalone PyInstaller build
 
-A one-file Linux executable can be built with the included PyInstaller release files:
+Build from the project directory on Linux with Python **3.10 or newer**, its `venv` support, pip, and the system `binutils` tools available. On Debian/Ubuntu, install the prerequisites with `sudo apt install python3 python3-venv binutils` if needed. No root privileges are needed for the build itself.
+
+Create and activate a dedicated Python 3 virtual environment, then install all build/runtime Python dependencies:
+
+```bash
+python3 -m venv .venv-build
+source .venv-build/bin/activate
+python -m pip install -r dependencies.txt
+```
+
+`dependencies.txt` includes Paho MQTT through `requirements-mqtt.txt`, the Tomli fallback parser (also on Python 3.11+), and PyInstaller. It also installs Jinja2 and PyYAML for the documented Home Assistant template tests. pip installs their transitive dependencies automatically. The existing `requirements-build.txt` remains a compatibility entry point to this same dependency list.
+
+Build using the existing one-file specification, then check the resulting executable:
+
+```bash
+python -m PyInstaller --clean --noconfirm \
+    --distpath dist --workpath build CleanUpInSyncoidSnapshots.spec
+./dist/CleanUpInSyncoidSnapshots --version
+./dist/CleanUpInSyncoidSnapshots --help
+```
+
+The executable is `dist/CleanUpInSyncoidSnapshots`. These help/version checks do not load configuration or access ZFS. To run the regression suite in the same environment:
+
+```bash
+python -B -m unittest discover -s tests -v
+deactivate
+```
+
+Tests mock ZFS and mail; MQTT integration tests use only a temporary localhost broker.
+
+For an automated clean rebuild, use:
 
 ```bash
 ./build-pyinstaller.sh
 ```
 
-Optional environment overrides are `PYTHON_BIN` (default `python3`) and `VENV_DIR` (default `.venv-build`). `VENV_DIR` must point to a disposable build environment: the helper deletes it before building.
+The helper recreates `.venv-build/`, installs `dependencies.txt`, removes old `build/` and `dist/` output, and builds using the same spec. It fails unless `dist/` contains exactly one executable named `CleanUpInSyncoidSnapshots`, then runs `--version` and `--help`. Optional environment overrides are `PYTHON_BIN` (default `python3`) and `VENV_DIR` (default `.venv-build`). The selected environment must be disposable because the helper deletes it before building.
 
-The build script recreates a clean `.venv-build/`, installs `requirements-build.txt`, removes old `build/` and `dist/` output, recreates `dist/` empty, and runs the included `CleanUpInSyncoidSnapshots.spec`. The final executable is left directly in:
+`.venv-build/`, `.venv/`, `venv/`, `env/`, `build/`, Python caches, and extra files under `dist/` are excluded by `.gitignore`. Only the delivered executable under `dist/` is included in Git. If overriding `VENV_DIR`, use an ignored directory or a location outside the checkout. The build environment and intermediates can be removed after building; they are not needed to run the executable.
 
-```text
-dist/CleanUpInSyncoidSnapshots
-```
+The spec bundles Python, Paho MQTT, Tomli, and the application modules. ZFS and the optional external `mail`/`mailx` program remain host tools. Runtime TOML, dataset/hostname files, and optional TLS certificate/key files remain external and are supplied by the user.
 
-`requirements-build.txt` includes the normal MQTT dependency set, forces the `tomli` fallback module into the build environment, and installs PyInstaller. The spec explicitly collects all `paho` and `tomli` submodules; the application modules and Python standard-library/runtime pieces are collected by PyInstaller. This means the frozen executable does not require a separate Python, Paho MQTT, or Tomli installation at runtime. ZFS and the optional external `mail`/`mailx` program remain host tools and are not bundled.
-
-PyInstaller builds are platform/architecture specific. Build the executable on the Linux architecture where you intend to run it (or on a compatible build system); this project does not treat PyInstaller as a cross-compiler. Runtime TOML, dataset/hostname files, and optional TLS certificate/key files remain external and are supplied by the user.
-
-After PyInstaller finishes, the build script verifies that `dist/` contains **exactly one entry**: the executable `CleanUpInSyncoidSnapshots`. Any extra file, directory, or hidden entry in `dist/` makes the build fail. It then smoke-tests that executable with `--version` and `--help`.
+PyInstaller builds are specific to their operating system, architecture, and system libraries. The checked-in executable was built on **Linux x86_64 with glibc 2.43**. Compatibility with older glibc versions is not verified; build on the oldest Linux system you intend to support. PyInstaller is not used as a cross-compiler here.
 
 ## Configuration
 
@@ -61,7 +85,7 @@ cp configs/config-example.toml configs/config.toml
 chmod 600 configs/config.toml
 ```
 
-The release ZIP includes identical safe `configs/config.toml` and `configs/config-example.toml` examples. A Git checkout tracks only the example; create your local copy with the command above. Every runtime setting is in this TOML file. Relative filesystem paths are resolved relative to the TOML file itself, not the shell's current directory.
+A Git checkout tracks only `configs/config-example.toml`; create your local copy with the command above. Every runtime setting is in this TOML file. Relative filesystem paths are resolved relative to the TOML file itself, not the shell's current directory.
 
 The example defaults to `command = "dry-run"`, with both mail and MQTT disabled.
 
@@ -209,7 +233,7 @@ To display the installed application version without running cleanup:
 python3 CleanUpInSyncoidSnapshots.py --version
 ```
 
-The rebuilt frozen executable exposes the same CLI; its `--version` reports 0.0.21:
+The rebuilt frozen executable exposes the same CLI; its `--version` reports 0.0.22:
 
 ```bash
 ./dist/CleanUpInSyncoidSnapshots --help
@@ -331,7 +355,7 @@ A final MQTT message is JSON with these fields:
   "command": "delete",
   "dry_run": false,
   "comment": "",
-  "version": "0.0.21",
+  "version": "0.0.22",
   "timestamp": "2026-10-27T12:00:00+00:00",
   "host": "nas-host",
   "run_id": "unique-run-identifier",
@@ -392,17 +416,18 @@ Runtime helpers are in `modules/`, the distributed configuration/input examples 
 - `tests/test_mqtt_reporting.py` - reporting, lifecycle, rendering and localhost integration regressions.
 - `requirements.txt` - Python 3.10 TOML compatibility dependency.
 - `requirements-mqtt.txt` - optional MQTT dependency plus base requirements.
-- `requirements-build.txt` - complete PyInstaller build dependency set, including MQTT and the TOML fallback.
+- `dependencies.txt` - complete PyInstaller build dependency set, including MQTT and the TOML fallback.
+- `requirements-build.txt` - compatibility include of `dependencies.txt`.
 - `CleanUpInSyncoidSnapshots.spec` - one-file PyInstaller specification that explicitly collects Paho and Tomli runtime modules.
 - `build-pyinstaller.sh` - reproducible build helper; creates the build venv, recreates `dist/` empty, and fails unless the only final entry is `dist/CleanUpInSyncoidSnapshots`.
-- `dist/` - contains the rebuilt executable identified above; generated final-output directory when building. It is ignored by Git, deleted/recreated empty on every build, and must contain only `CleanUpInSyncoidSnapshots` when the build succeeds.
+- `dist/` - contains the rebuilt executable identified above; generated final-output directory when building. Only the delivered executable is allowed in Git. The directory is deleted/recreated empty on every build, and must contain only `CleanUpInSyncoidSnapshots` when the build succeeds.
 - `configs/datasets-example`, `configs/hostnames-example` - input-file examples.
 - `examples/` - receive-only Home Assistant MQTT notification blueprint.
 - `tests/test_project.py` - regression tests with ZFS/mail mocked and optional loopback MQTT integration tests.
 - `commented_code_map.md` - current function and command map.
 - `VERSIONING.md`, `versioning.md` - synchronized copies of the complete release-by-release change record and patch-99 rollover policy.
 - `VERIFICATION.md` - verification evidence and limits for this release.
-- `PACKAGE_MANIFEST.json` - comparison with the supplied archive, including original/release SHA-256 hashes, sizes, and permission information. Its own hash is omitted to avoid circular metadata; the external zip checksum covers it.
+- `PACKAGE_MANIFEST.json` - comparison with the main baseline, including SHA-256 hashes, sizes and permissions for tracked deliverables. Its own hash is omitted to avoid circular metadata.
 - `DISCLAIMER.md` - safety/liability notice.
 - `.gitignore` - excludes local runtime configs, generated logs, Python caches, virtual environments, and build outputs while keeping the shipped example tracked.
 

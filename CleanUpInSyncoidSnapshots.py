@@ -13,7 +13,7 @@ from modules.mqtt_notifications import build_mqtt_report, notify_mqtt, publish_w
 from modules.mqtt_reporting import RunReporting, observe, run_worker_if_requested
 
 
-__version__ = "0.0.21"
+__version__ = "0.0.22"
 
 
 class ReportWarningHandler(logging.Handler):

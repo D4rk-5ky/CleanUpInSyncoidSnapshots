@@ -14,7 +14,7 @@ rm -rf "$VENV_DIR" build "$DIST_DIR"
 mkdir -p "$DIST_DIR"
 
 "$PYTHON_BIN" -m venv "$VENV_DIR"
-"$VENV_DIR/bin/python" -m pip install -r requirements-build.txt
+"$VENV_DIR/bin/python" -m pip install -r dependencies.txt
 
 "$VENV_DIR/bin/pyinstaller" \
     --clean \

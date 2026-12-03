@@ -233,7 +233,9 @@ recipient=""
             ".cache/",
             ".venv/",
             "build/",
-            "dist/",
+            "/dist/*",
+            "!/dist/CleanUpInSyncoidSnapshots",
+            ".venv-build/",
             "*.tmp",
             "*.temp",
         ):
@@ -486,7 +488,8 @@ class FrozenBuildTests(unittest.TestCase):
         load_config.assert_not_called()
 
     def test_pyinstaller_build_files_bundle_runtime_dependencies(self):
-        requirements = (ROOT / "requirements-build.txt").read_text(encoding="utf-8")
+        requirements = (ROOT / "dependencies.txt").read_text(encoding="utf-8")
+        self.assertIn("-r dependencies.txt", (ROOT / "requirements-build.txt").read_text(encoding="utf-8"))
         spec = (ROOT / "CleanUpInSyncoidSnapshots.spec").read_text(encoding="utf-8")
         build_script = (ROOT / "build-pyinstaller.sh").read_text(encoding="utf-8")
         self.assertIn("-r requirements-mqtt.txt", requirements)
@@ -496,7 +499,7 @@ class FrozenBuildTests(unittest.TestCase):
         self.assertIn('collect_submodules("tomli")', spec)
         self.assertIn('rm -rf "$VENV_DIR" build "$DIST_DIR"', build_script)
         self.assertIn('mkdir -p "$DIST_DIR"', build_script)
-        self.assertIn('"$VENV_DIR/bin/python" -m pip install -r requirements-build.txt', build_script)
+        self.assertIn('"$VENV_DIR/bin/python" -m pip install -r dependencies.txt', build_script)
         self.assertNotIn("pip install --upgrade pip", build_script)
         self.assertIn('--distpath "$DIST_DIR"', build_script)
         self.assertIn('--workpath "$PROJECT_DIR/build"', build_script)

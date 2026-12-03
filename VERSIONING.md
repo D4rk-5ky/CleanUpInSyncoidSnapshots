@@ -14,6 +14,17 @@ and explain how to run the current source or rebuild in a disposable copy.
 The initial historical archive had no version identifier or version history. It is the
 unversioned baseline; 0.0.1 is the first numbered release, with no invented prior releases.
 
+## 0.0.22 — 2026-12-03
+
+- Base the replacement Next branch directly on main 0.0.21, preserving its restored configuration loader, modules/configs/examples layout and current MQTT/live-reporting behavior.
+- Increment from 0.0.21 to 0.0.22 for the build/documentation delivery.
+- Add `dependencies.txt` as the complete build dependency entry point; retain `requirements-build.txt` as a compatibility include and use the new entry point in the existing build helper.
+- Document Python 3 venv creation, dependency installation, manual PyInstaller commands, executable checks and tests. Include Jinja2/PyYAML test dependencies so the fresh venv can run the complete existing suite.
+- Ignore virtual environments, build intermediates, caches and extra dist output while allowing the delivered executable.
+- Update existing build/ignore tests, current documentation, synchronized version ledgers and package manifest. Rebuild and verify the Linux x86_64 executable from the 0.0.22 source.
+
+Application behavior and safety checks are unchanged from main 0.0.21. This replaces the earlier Next-only 0.0.17 build update; it does not merge that older application snapshot into main.
+
 ## 0.0.21 — 2026-11-30
 
 - Restore modules/config_loader.py exactly from the original 0.0.20 release file, verified against that release's PACKAGE_MANIFEST.json SHA-256. This restores source startup, TOML validation and reporting configuration without redesigning their behavior.
