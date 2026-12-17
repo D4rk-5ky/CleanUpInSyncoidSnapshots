@@ -12,7 +12,7 @@ blueprint:
       description: >-
         Must exactly match mqtt.topic in the TOML configuration on the
         CleanUpInSyncoidSnapshots host.
-      default: homeassistant/CleanUpInSyncoidSnapshots/Zotac-RI531/status
+      default: homeassistant/CleanUpInSyncoidSnapshots/backup-server/status
       selector:
         text:
     notify_success:

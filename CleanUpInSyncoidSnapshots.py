@@ -7,13 +7,14 @@ import subprocess
 import argparse
 import glob
 import sys
+import time
 from typing import List, Tuple, Optional
 from modules.config_loader import load_config, parse_older_than
 from modules.mqtt_notifications import build_mqtt_report, notify_mqtt, publish_worker, should_send_notification
 from modules.mqtt_reporting import RunReporting, observe, run_worker_if_requested
 
 
-__version__ = "0.0.22"
+__version__ = "0.0.23"
 
 
 class ReportWarningHandler(logging.Handler):
@@ -37,8 +38,7 @@ def setup_logger(log_folder: str, log_date: str, prefix: str) -> Tuple[logging.L
     """
     os.makedirs(log_folder, exist_ok=True)
 
-    log_filepath = os.path.join(log_folder, f"{prefix}-Date-{log_date}.log")
-    err_filepath = os.path.join(log_folder, f"{prefix}-Date-{log_date}.err")
+    log_filepath, err_filepath = log_file_paths(log_folder, log_date, prefix)
 
     fmt = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 
@@ -78,6 +78,45 @@ def setup_logger(log_folder: str, log_date: str, prefix: str) -> Tuple[logging.L
     )
 
     return logger, error_logger, err_filepath
+
+
+def log_file_paths(log_folder: str, log_date: str, prefix: str) -> Tuple[str, str]:
+    """Return the ``.log`` and ``.err`` paths for one run timestamp."""
+    return (
+        os.path.join(log_folder, f"{prefix}-Date-{log_date}.log"),
+        os.path.join(log_folder, f"{prefix}-Date-{log_date}.err"),
+    )
+
+
+def reserve_log_date(log_folder: str, prefix: str, max_wait_seconds: int = 120) -> str:
+    """Atomically claim a ``.log``/``.err`` pair that no other run is using.
+
+    Log names have one-second resolution. Two runs with the same prefix (for example
+    two configurations that keep the default prefix and start from the same cron
+    minute) previously shared one file pair, so one run's empty-``.err`` cleanup or
+    mail attachment could act on the other run's diagnostics. Both files are created
+    with ``O_EXCL``; when the second is already taken, this waits for the next second.
+    The filename format, and therefore log retention, is unchanged.
+    """
+    os.makedirs(log_folder, exist_ok=True)
+    deadline = time.monotonic() + max_wait_seconds
+    while True:
+        log_date = datetime.datetime.now().strftime('%Y-%m-%d_%H_%M_%S')
+        created = []
+        try:
+            for path in log_file_paths(log_folder, log_date, prefix):
+                os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))
+                created.append(path)
+            return log_date
+        except FileExistsError:
+            for path in created:
+                os.remove(path)
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"Could not reserve unique log files for prefix {prefix!r} in {log_folder}"
+                )
+            # Sleep until just after the next whole second.
+            time.sleep(1.01 - (time.time() % 1))
 
 
 def application_base_dir() -> str:
@@ -180,10 +219,14 @@ def run_cmd(
     if logger:
         logger.debug(f"Running command: {' '.join(cmd)}")
 
+    # ZFS names are ASCII, but diagnostics can contain arbitrary bytes (for example
+    # localized messages). Never let a decode error replace the real command result.
     proc = subprocess.run(
         cmd,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
 
     observe("capture", proc.stderr)
@@ -210,8 +253,25 @@ def run_cmd(
 
     return proc
 
+def log_name_pattern(prefix: str) -> "re.Pattern[str]":
+    """Match only this prefix's ``<prefix>-Date-<timestamp>.log|.err`` names.
+
+    The whole filename must match, so a prefix such as ``Cleanup`` never selects
+    ``OffsiteCleanup-Date-...`` or ``Cleanup-weekly-Date-...`` files of another job
+    sharing the same ``logs/`` directory. Legacy ``_date``/``Date_`` spellings remain
+    accepted for retention of older files.
+    """
+    return re.compile(
+        rf"{re.escape(prefix)}[-_][Dd]ate[-_]?(?P<ts>\d{{4}}-\d{{2}}-\d{{2}}_\d{{2}}_\d{{2}}_\d{{2}})\.(?P<ext>log|err)"
+    )
+
+
 def get_newest_files(log_dir: str, prefix: str):
-    files = glob.glob(os.path.join(log_dir, f"{prefix}*"))
+    pattern = log_name_pattern(prefix)
+    files = [
+        path for path in glob.glob(os.path.join(glob.escape(log_dir), "*"))
+        if pattern.fullmatch(os.path.basename(path))
+    ]
     files.sort(key=os.path.getmtime, reverse=True)
 
     newest_log = None
@@ -231,7 +291,9 @@ def get_newest_files(log_dir: str, prefix: str):
 
 def read_hostnames(path: str) -> List[str]:
     """Read hostnames (one per line), ignoring blanks and # comments."""
-    with open(path, "r", encoding="utf-8") as f:
+    # utf-8-sig drops a leading byte-order mark (common from Windows editors);
+    # otherwise it would become part of the first hostname and never match.
+    with open(path, "r", encoding="utf-8-sig") as f:
         out: List[str] = []
         for ln in f.read().splitlines():
             ln = ln.strip()
@@ -258,7 +320,7 @@ def send_mail(subject, body, recipient, attachment_files=None):
     observe("update", phase="mail", current_item=recipient)
     _, stderr_output = process.communicate(input=body.encode())
     observe("capture", stderr_output)
-    return process.returncode, stderr_output.decode().strip()
+    return process.returncode, stderr_output.decode("utf-8", errors="replace").strip()
 
 
 def print_separator(logger, error_logger=None):
@@ -274,7 +336,18 @@ def log_blank_line(logger: logging.Logger):
     logger.info("")
 
 def WasMailSent(logger, error_logger, MailExitCode, popenstderr):
-    if MailExitCode == 0:
+    if MailExitCode == 0 and popenstderr:
+        # GNU mailutils 3.x exits 0 even when it rejects the recipient address
+        # ("Cannot parse address ...: Malformed email address") and sends nothing.
+        # Never report that as a successful delivery; log it as an error (which also
+        # marks enabled MQTT reports as warning) without changing the cleanup result.
+        print_separator(logger, error_logger)
+        error_logger.error('The mail command exited 0 but reported a problem; the mail may NOT have been sent.')
+        error_logger.error(popenstderr)
+        if "cannot parse address" in popenstderr.lower():
+            error_logger.error('mail could not parse the recipient address; check mail.recipient in the TOML file.')
+        error_logger.error('----------')
+    elif MailExitCode == 0:
         print_separator(logger)
         logger.info('Mail was sent successfully')
     else:
@@ -321,11 +394,18 @@ def MailTo(
     intro: str = "",
     backup_title: str = "",
     backup_comment: str = "",
+    log_file: Optional[str] = None,
+    err_file: Optional[str] = None,
 ):
     log_blank_line(logger)
     logger.info("Preparing email report...")
 
-    newest_log, newest_err = get_newest_files(log_folder, prefix)
+    if log_file or err_file:
+        # The lifecycle passes this run's own files, so concurrent runs or other
+        # jobs in the same logs/ directory can never be attached instead.
+        newest_log, newest_err = log_file, err_file
+    else:
+        newest_log, newest_err = get_newest_files(log_folder, prefix)
     attachment_files = []
     body = build_backup_mail_header(backup_title, backup_comment)
 
@@ -334,8 +414,8 @@ def MailTo(
 
     if newest_err and os.path.isfile(newest_err) and os.path.getsize(newest_err) > 0:
         attachment_files.append(newest_err)
-        with open(newest_err, 'r', encoding="utf-8") as err_file:
-            body += "----------\n\n.err file\n" + err_file.read()
+        with open(newest_err, 'r', encoding="utf-8", errors="replace") as err_handle:
+            body += "----------\n\n.err file\n" + err_handle.read()
 
     if newest_log:
         attachment_files.append(newest_log)
@@ -572,14 +652,12 @@ def delete_old_files(
 
     os.makedirs(log_folder, exist_ok=True)
 
-    date_pattern = re.compile(
-        rf"{re.escape(prefix)}[-_][Dd]ate[-_]?(?P<ts>\d{{4}}-\d{{2}}-\d{{2}}_\d{{2}}_\d{{2}}_\d{{2}})\.(?P<ext>log|err)$"
-    )
+    date_pattern = log_name_pattern(prefix)
 
     files_by_ts: dict[datetime.datetime, List[str]] = {}
 
     for filename in os.listdir(log_folder):
-        m = date_pattern.search(filename)
+        m = date_pattern.fullmatch(filename)
         if not m:
             continue
         ts_str = m.group("ts")
@@ -720,10 +798,12 @@ def main():
     finally:
         # Both channels observe the actual outcome after mail/log finalization.
         # Reporting exceptions never mask a cleanup failure or alter its exit code.
+        live_final = None
         try:
-            reporting.finish(exit_code, failure, state.get("warning", False))
+            live_final = reporting.finish(exit_code, failure, state.get("warning", False))
         except Exception:
             pass
+        warn_live_final_delivery(state.get("logger"), live_final, getattr(args, "live_config", None))
         if mqtt_config is not None:
             try:
                 report = build_mqtt_report(
@@ -742,6 +822,50 @@ def main():
         if warning_handler:
             state["error_logger"].removeHandler(warning_handler)
             warning_handler.close()
+        remove_empty_err_file(state.get("err_filepath"))
+
+
+def warn_live_final_delivery(logger, outcome: Optional[str], live_config) -> None:
+    """Warn (main log + console, WARNING level) when the final live MQTT update was lost.
+
+    The terminal live drain is best-effort and bounded by ``LiveFinalWaitSeconds``. Before
+    0.0.23 a cancelled or failed final publish was silent, so Home Assistant kept showing the
+    previous run's retained result with no trace in the logs. This only warns: the exit code,
+    the ``.err`` file and the completion report's ``warning`` flag are unchanged.
+    """
+    if logger is None or outcome not in ("cancelled", "failed"):
+        return
+    try:
+        if outcome == "cancelled":
+            wait = getattr(live_config, "final_wait", None)
+            limit = f"LiveFinalWaitSeconds ({wait:g} s)" if isinstance(wait, (int, float)) else "LiveFinalWaitSeconds"
+            logger.warning(
+                f"Live MQTT: the final live update was still being published when {limit} ran out "
+                "and was cancelled. Home Assistant keeps showing the previous live result. "
+                "Increase LiveFinalWaitSeconds in [mqtt] (5 is a safe value, especially for the "
+                "built executable on a busy host).")
+        else:
+            logger.warning(
+                "Live MQTT: the final live update could not be delivered to the broker. Home "
+                "Assistant keeps showing the previous live result. Check the broker address, "
+                "port, credentials and TLS settings in [mqtt].")
+    except Exception:
+        pass
+
+
+def remove_empty_err_file(err_filepath: Optional[str]) -> None:
+    """Delete this run's ``.err`` file if nothing was logged to it.
+
+    Called at the very end of ``main`` (after mail, live and MQTT completion reporting),
+    so an error logged by any of those steps is never written into an already-deleted
+    file. Before 0.0.23 the file was removed inside ``run_cleanup``, and a later
+    "MQTT notification failed" message was lost from disk.
+    """
+    try:
+        if err_filepath and os.path.exists(err_filepath) and os.path.getsize(err_filepath) == 0:
+            os.remove(err_filepath)
+    except OSError as exc:
+        print(f"Could not remove empty error log {err_filepath}: {exc}", file=sys.stderr)
 
 
 def run_cleanup(args, state):
@@ -752,14 +876,14 @@ def run_cleanup(args, state):
     backup_title = args.backup_title
     backup_comment = args.backup_comment
 
-    log_date = datetime.datetime.now().strftime('%Y-%m-%d_%H_%M_%S')
-
     # Logs always live in <actual script directory>/logs. The directory is created
     # automatically; failure to create it is fatal rather than silently relocating logs.
     log_folder = get_script_log_folder()
+    log_date = reserve_log_date(log_folder, prefix)
+    log_filepath, _ = log_file_paths(log_folder, log_date, prefix)
 
     logger, error_logger, err_filepath = setup_logger(log_folder, log_date, prefix)
-    state.update(error_logger=error_logger, err_filepath=err_filepath)
+    state.update(logger=logger, error_logger=error_logger, err_filepath=err_filepath, log_filepath=log_filepath)
     if args.mqtt_config or getattr(args, "live_config", None):
         warning_handler = ReportWarningHandler(state)
         error_logger.addHandler(warning_handler)
@@ -786,6 +910,8 @@ def run_cleanup(args, state):
                     intro=msg,
                     backup_title=backup_title,
                     backup_comment=backup_comment,
+                    log_file=log_filepath,
+                    err_file=err_filepath,
                 )
         except Exception as mail_e:
             error_logger.error(f"Additionally failed to send mail: {mail_e}")
@@ -814,7 +940,7 @@ def run_cleanup(args, state):
     try:
         observe("update", phase="reading_inputs", current_item=args.datasets_file)
         # Read input files inside the try block, so bad paths also trigger error mail.
-        with open(args.datasets_file, "r", encoding="utf-8") as file:
+        with open(args.datasets_file, "r", encoding="utf-8-sig") as file:
             datasets = [ln.strip() for ln in file.read().splitlines() if ln.strip()]
         observe("update", datasets_configured=len(datasets))
 
@@ -952,6 +1078,8 @@ def run_cleanup(args, state):
                     intro=intro,
                     backup_title=backup_title,
                     backup_comment=backup_comment,
+                    log_file=log_filepath,
+                    err_file=err_filepath,
                 )
 
             # Success notifications are opt-in for both delete and dry-run.
@@ -975,6 +1103,8 @@ def run_cleanup(args, state):
                     ),
                     backup_title=backup_title,
                     backup_comment=backup_comment,
+                    log_file=log_filepath,
+                    err_file=err_filepath,
                 )
         except Exception as mail_e:
             error_logger.error(f"Failed to send notification mail: {mail_e}")
@@ -982,9 +1112,8 @@ def run_cleanup(args, state):
         if success and not dry_run:
             delete_old_files(logger, error_logger, log_folder, prefix, older_than, retain_count, False)
 
-        # Clean up empty .err file
-        if os.path.exists(err_filepath) and os.path.getsize(err_filepath) == 0:
-            os.remove(err_filepath)
+        # The empty .err file is removed by main() only after MQTT completion
+        # reporting, so delivery errors logged there are kept on disk.
 
     if dataset_failure is not None:
         sys.exit(1)

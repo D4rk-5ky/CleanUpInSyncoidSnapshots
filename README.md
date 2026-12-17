@@ -2,9 +2,9 @@
 
 CleanUpInSyncoidSnapshots removes matching Syncoid-created ZFS snapshots, can preview the exact deletion set first, produces a final dry-run report, prunes its own log groups with the same retention settings, and can optionally send email and typed MQTT completion reports, and offers independent Home Assistant live preview of snapshot decisions and deletions.
 
-Current source application version: **0.0.22**. Run `python3 CleanUpInSyncoidSnapshots.py --version` to confirm it.
+Current source application version: **0.0.23**. Run `python3 CleanUpInSyncoidSnapshots.py --version` to confirm it.
 
-The included `dist/CleanUpInSyncoidSnapshots` is rebuilt from the **0.0.22** source for Linux x86-64. It bundles Python and the MQTT dependencies. Built and tested on glibc 2.43; compatibility with older distributions is unverified. See `VERIFICATION.md` for details. Build on your target platform with the helper below when needed.
+The included `dist/CleanUpInSyncoidSnapshots` is rebuilt from the **0.0.23** source for Linux x86-64. It bundles Python and the MQTT dependencies. Built and tested on glibc 2.43; compatibility with older distributions is unverified. Build on your target platform with the helper below when needed.
 
 ## Requirements
 
@@ -109,6 +109,8 @@ The example defaults to `command = "dry-run"`, with both mail and MQTT disabled.
 
 The application always creates and uses a `logs/` directory beside the running application. Source runs place it beside `CleanUpInSyncoidSnapshots.py`; a PyInstaller build places it beside the frozen executable (normally `dist/logs/`). It never falls back to `/tmp` or the current working directory. If that directory cannot be created or written, the run fails instead of silently placing logs somewhere else.
 
+Each run writes `<prefix>-Date-<YYYY-MM-DD_HH_MM_SS>.log` and `.err`. The pair is claimed atomically when the run starts; if another run with the same prefix already started in the same second, the new run waits until the next second, so two runs never share files. Every job using one installation shares the `logs/` folder: log retention and email attachments only ever use files whose whole name is `<prefix>-Date-<timestamp>.log|err`, so a prefix such as `Cleanup` never touches `OffsiteCleanup-...` or `Cleanup-weekly-...` files. Give each job its own prefix. Emails attach exactly the current run's `.log` and (non-empty) `.err` files.
+
 ### `[report]`
 
 | Setting | Required/default | Meaning |
@@ -133,14 +135,18 @@ Mail is optional and disabled unless `enabled = true`.
 | Setting | Required/default | Meaning |
 | --- | --- | --- |
 | `enabled` | `false` | Enables email delivery. |
-| `recipient` | `""` | Required to be non-empty when mail is enabled. |
+| `recipient` | `""` | Required to be non-empty when mail is enabled. It must not start with `-` or contain line breaks, because it is passed to `mail` as an argument (a value such as `-V` would otherwise be read as a `mail` option, send nothing and still report success). |
 | `on_success` | `false` | `false` sends mail only on failure; `true` also sends mail after success. A successful dry-run follows the same rule as a successful delete run. |
 
 Mail failure is logged but does not turn an otherwise successful cleanup into a fatal cleanup failure. When MQTT is enabled, such logged errors are reflected as `warning: true` in the final MQTT report.
 
+GNU mailutils `mail` (tested with 3.20) exits with status 0 even when it cannot parse the recipient address, for example `user@@example.com`: it prints `Cannot parse address ...: Malformed email address` and sends nothing. The application therefore never trusts exit status 0 alone. If `mail` exits 0 but writes anything to its error output, the run logs **"The mail command exited 0 but reported a problem; the mail may NOT have been sent."** with mail's own message in the `.err` file (plus a hint to check `mail.recipient` for an address problem), and does not log "Mail was sent successfully". The cleanup result and exit code are unchanged; MQTT shows `warning: true`. To fix it, correct `mail.recipient`, or test the address by hand with `echo test | mail -s test <address>` and read what `mail` prints.
+
+The empty `.err` file of a run is removed only at the very end, after mail, live and completion MQTT reporting, so a failure in any of those steps (for example `MQTT notification failed`) is kept in that run's `.err` file.
+
 ### `[mqtt]`
 
-The complete option reference and integration usage are in the `modules/mqtt_reporting.py` module docstring and comments in `configs/config.toml` / `configs/config-example.toml`. Both examples preserve the completion topic `homeassistant/CleanUpInSyncoidSnapshots/Zotac-RI531/status` and use placeholder credentials.
+The complete option reference and integration usage are in the `modules/mqtt_reporting.py` module docstring and the comments in `configs/config-example.toml`. The example uses the placeholder completion topic `homeassistant/CleanUpInSyncoidSnapshots/backup-server/status` and placeholder credentials; replace `backup-server` with a name for your host, or keep the topic your Home Assistant already listens on. The Home Assistant examples in `examples/` use the same placeholder topic.
 
 - `MQTT_JSON_Status` enables final completion JSON independently of live preview. `SendMQTTOnSuccess` defaults to false: failures report whenever completion reporting is enabled, while successes require opt-in. `MQTTJSONOnDryRun` independently controls completion previews and defaults to true, preserving the existing dry-run failure policy.
 - `LiveMQTTEnabled` independently enables snapshot live state. `LiveMQTTDiscovery` publishes retained discovery; `LiveManufacturer` identifies jobs for the Markdown card. Live events are controlled by `LiveNotifyStart`, `LiveNotifySuccess`, and `LiveNotifyFailure`; they never send Pushover or control completion reports. `LiveMQTTOnDryRun` defaults false, and opted-in previews never overwrite the retained last real result.
@@ -148,6 +154,8 @@ The complete option reference and integration usage are in the `modules/mqtt_rep
 - Existing MQTT keys (`enabled`, `host`, `port`, `topic`, `username`, `password`, `on_success`, `client_id`, `qos`, `timeout`, `tls`, `ca_certs`, `certfile`, `keyfile`) remain supported aliases. When both spellings are supplied, the new supplied option names take precedence. No installed topic is automatically changed.
 
 Completion messages remain non-retained. Live state/events use separate `job-live/<unique device>/...` topics; discovery and the last real live result are retained. Credentials remain on publisher stdin; network failures do not replace the job's exit code. No integration JSON configuration, state, cache or log files are created. Existing application logs are still produced as before.
+
+`LiveFinalWaitSeconds` (default `1`) bounds how long the run waits at the end for the final live update (the retained last result). The wait is best-effort: if the final update is still being published when it runs out, it is cancelled and Home Assistant keeps showing the previous live result. Each live publish starts a short-lived worker process; the built executable unpacks itself for every worker, which took about 0.5 s on an idle test VM and up to 2.4 s with all CPU cores busy, so the 1 s default can be too short. From 0.0.23 a lost final update is never silent: the run logs a `WARNING - Live MQTT: ...` line in its `.log` (and on the console) naming the setting; the exit code, the `.err` file and the completion report's `warning` flag are unchanged. **Recommendation:** set `LiveFinalWaitSeconds = 5`. The run ends as soon as the final update is delivered, so a larger value only costs time when the broker is slow or unreachable.
 
 ### Success/failure notification rule
 
@@ -172,7 +180,7 @@ tank/data
 tank/backups
 ```
 
-Blank dataset lines are ignored. Dataset comments are not supported. The script processes only the explicitly listed datasets and does not ask ZFS for recursive dataset traversal. Dataset-level checked ZFS failures are always recorded as failures. With the default continuation settings, the script moves on to later configured datasets after either an explicit missing-dataset error or another checked ZFS list/destroy failure; both behaviors can be disabled independently in `[cleanup]`.
+Input files are read as UTF-8. A leading byte-order mark and Windows CRLF line endings are accepted (the same applies to the TOML file). Blank dataset lines are ignored. Dataset comments are not supported. The script processes only the explicitly listed datasets and does not ask ZFS for recursive dataset traversal. Dataset-level checked ZFS failures are always recorded as failures. With the default continuation settings, the script moves on to later configured datasets after either an explicit missing-dataset error or another checked ZFS list/destroy failure; both behaviors can be disabled independently in `[cleanup]`.
 
 Example hostname file:
 
@@ -182,7 +190,7 @@ backup-server
 laptop01
 ```
 
-Hostname matching is exact and case-sensitive. Blank lines and whole-line `#` comments are ignored. Inline comments are not supported.
+Hostname matching is exact and case-sensitive. Blank lines and whole-line `#` comments are ignored. Inline comments are not supported. Syncoid names its snapshots `syncoid_<identifier_><hostname>_<timestamp>`; if you run Syncoid with `--identifier=NAME`, list `NAME_hostname` here.
 
 ## Running the application
 
@@ -233,7 +241,7 @@ To display the installed application version without running cleanup:
 python3 CleanUpInSyncoidSnapshots.py --version
 ```
 
-The rebuilt frozen executable exposes the same CLI; its `--version` reports 0.0.22:
+The rebuilt frozen executable exposes the same CLI; its `--version` reports 0.0.23:
 
 ```bash
 ./dist/CleanUpInSyncoidSnapshots --help
@@ -241,6 +249,47 @@ The rebuilt frozen executable exposes the same CLI; its `--version` reports 0.0.
 ```
 
 No other public operational flags are accepted. For example, `--command dry-run` is rejected because `command = "dry-run"` belongs in the TOML file. If no configuration option is supplied, argument parsing exits before cleanup starts.
+
+## Scheduling (cron and systemd)
+
+Run a dry-run by hand first. Then schedule the same command as root. With root's crontab (`sudo crontab -e`):
+
+```cron
+# m h dom mon dow  command
+30 4 * * * /usr/bin/python3 /opt/CleanUpInSyncoidSnapshots/CleanUpInSyncoidSnapshots.py -c /opt/CleanUpInSyncoidSnapshots/configs/config.toml
+```
+
+cron uses a short `PATH` (`/usr/bin:/bin`). On Ubuntu 26.04 `zfs` is in `/usr/bin`, so this works. On systems where `zfs` is only in `/usr/sbin` or `/sbin`, the run fails with `No such file or directory: 'zfs'`; add a line such as `PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` at the top of the crontab. No terminal or stdin is needed.
+
+A systemd service and timer (example paths; adjust to your installation):
+
+```ini
+# /etc/systemd/system/cleanup-syncoid.service
+[Unit]
+Description=Prune old Syncoid snapshots
+After=zfs.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/CleanUpInSyncoidSnapshots/dist/CleanUpInSyncoidSnapshots -c /opt/CleanUpInSyncoidSnapshots/configs/config.toml
+```
+
+```ini
+# /etc/systemd/system/cleanup-syncoid.timer
+[Unit]
+Description=Daily Syncoid snapshot cleanup
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable it with `sudo systemctl daemon-reload && sudo systemctl enable --now cleanup-syncoid.timer`. A `oneshot` service started by a timer is not started again while it is still running, which also prevents overlapping runs of that job.
+
+The application has no run lock of its own. If two runs of the same job overlap (for example a cron entry that fires again before the previous run ends), both try to destroy the same snapshots; the run that loses a race records a failed dataset and exits 1, and some snapshots can remain until the next run. With cron, wrap the command in `flock -n /run/cleanup-syncoid.lock ...` to skip a run while the previous one is active. Separate jobs with different prefixes can run at the same time.
 
 ## Recommended workflow
 
@@ -355,7 +404,7 @@ A final MQTT message is JSON with these fields:
   "command": "delete",
   "dry_run": false,
   "comment": "",
-  "version": "0.0.22",
+  "version": "0.0.23",
   "timestamp": "2026-10-27T12:00:00+00:00",
   "host": "nas-host",
   "run_id": "unique-run-identifier",
@@ -402,7 +451,7 @@ The blueprint can independently show clean success, success-with-warning, failur
 
 ## Project files
 
-Runtime helpers are in `modules/`, the distributed configuration/input examples are in `configs/`, and Home Assistant YAML examples are in `examples/`. Run the root application with `-c configs/config.toml`. Keep config-relative input/certificate paths relative to the selected TOML file. Release metadata such as `PACKAGE_MANIFEST.json` stays at the root; it is not a JSON example. No standalone JSON example file was supplied in this project.
+Runtime helpers are in `modules/`, the distributed configuration/input examples are in `configs/`, and Home Assistant YAML examples are in `examples/`. Run the root application with `-c configs/config.toml`. Keep config-relative input/certificate paths relative to the selected TOML file. No standalone JSON example file is included.
 
 
 - `CleanUpInSyncoidSnapshots.py` - application entry point and original cleanup/email/log lifecycle.
@@ -411,9 +460,11 @@ Runtime helpers are in `modules/`, the distributed configuration/input examples 
 - `configs/config-example.toml` - complete commented configuration example containing every supported setting.
 - `modules/mqtt_notifications.py` - reused legacy transport validation, typed completion adapter, bounded publishing, and internal completion worker.
 - `modules/mqtt_reporting.py` - template-derived completion contract, independent live preview, generic item API, and small cleanup adapter; includes usage instructions.
-- `configs/config.toml` - complete safe application/reporting configuration; identical to the example.
+- `configs/config.toml` - your local configuration, created from the example (ignored by Git; not distributed).
 - `examples/success-failure-automation.yaml`, `examples/live-preview-card.yaml` - commented completion/Pushover and manufacturer-discovered Markdown card examples.
 - `tests/test_mqtt_reporting.py` - reporting, lifecycle, rendering and localhost integration regressions.
+- `tests/test_regressions.py` - regression tests for bugs fixed in 0.0.23 plus privacy, version and code-map guard tests.
+- `tests/sandbox/` - opt-in real-environment sandbox (real ZFS pool, Syncoid, mail and MQTT broker) for disposable VMs; see `tests/sandbox/README.md`.
 - `requirements.txt` - Python 3.10 TOML compatibility dependency.
 - `requirements-mqtt.txt` - optional MQTT dependency plus base requirements.
 - `dependencies.txt` - complete PyInstaller build dependency set, including MQTT and the TOML fallback.
@@ -425,11 +476,25 @@ Runtime helpers are in `modules/`, the distributed configuration/input examples 
 - `examples/` - receive-only Home Assistant MQTT notification blueprint.
 - `tests/test_project.py` - regression tests with ZFS/mail mocked and optional loopback MQTT integration tests.
 - `commented_code_map.md` - current function and command map.
-- `VERSIONING.md`, `versioning.md` - synchronized copies of the complete release-by-release change record and patch-99 rollover policy.
-- `VERIFICATION.md` - verification evidence and limits for this release.
-- `PACKAGE_MANIFEST.json` - comparison with the main baseline, including SHA-256 hashes, sizes and permissions for tracked deliverables. Its own hash is omitted to avoid circular metadata.
+- `VERSIONING.md` - the complete release-by-release change record and patch-99 rollover policy.
 - `DISCLAIMER.md` - safety/liability notice.
 - `.gitignore` - excludes local runtime configs, generated logs, Python caches, virtual environments, and build outputs while keeping the shipped example tracked.
+
+## Testing
+
+The normal suite needs no root, ZFS, mail server or broker:
+
+```bash
+python3 -B -m unittest discover -s tests -v
+```
+
+`tests/sandbox/` holds an opt-in real-environment suite for a **disposable VM or container only**. It creates a uniquely named file-backed ZFS pool, uses real Syncoid, the real `mail` command delivering to a local SMTP sink and a real local MQTT broker, runs the application from source and as the built executable, and removes everything afterwards:
+
+```bash
+sudo CLEANUP_SANDBOX_CONFIRM=I-UNDERSTAND-THIS-CREATES-A-ZFS-POOL tests/sandbox/run_sandbox.sh
+```
+
+See `tests/sandbox/README.md` for what it creates, covers and does not cover.
 
 ## Safety notes
 
