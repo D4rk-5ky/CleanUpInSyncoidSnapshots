@@ -57,7 +57,7 @@ import time
 from typing import Any, Mapping, Sequence
 import uuid
 
-__version__ = "0.0.20"
+__version__ = "0.0.23"
 WORKER_FLAG = "--ha-live-preview-worker"
 STDERR_LIMIT = 4000
 
@@ -419,7 +419,13 @@ class LivePreview:
         self._started_at = _now()
         self._result: dict[str, Any] | None = None
         self._events: list[dict[str, Any]] = []
+        # Names currently present in any outcome list. Lets record_item append a new
+        # name in O(1) instead of rescanning every list (quadratic on large pools).
+        self._item_names: set[str] = set()
         self._delivery = "not_started"
+        # How the terminal drain ended: None (no live publisher ran), "sent", "failed",
+        # or "cancelled" (still publishing when final_wait ran out).
+        self._final_delivery: str | None = None
         self._state = {"status": "idle", "success": None, "exit_code": None,
                        "phase": "waiting", "current_item": "", "completed": None, "total": None,
                        "progress_percent": None, "transferred_bytes": None, "bytes_per_second": None,
@@ -445,6 +451,12 @@ class LivePreview:
     def last_delivery(self) -> str:
         with self._lock:
             return self._delivery
+
+    @property
+    def final_delivery(self) -> str | None:
+        """Outcome of the terminal drain in ``finish``; ``None`` if no publisher ran."""
+        with self._lock:
+            return self._final_delivery
 
     def start(self) -> bool:
         with self._lock:
@@ -502,6 +514,9 @@ class LivePreview:
             merged["progress_percent"] = round(100 * done / total, 2) if done is not None and total else None
             for outcome in ("successful", "failed", "skipped"):
                 merged[outcome + "_item_count"] = len(merged[outcome + "_items"])
+            if any(key.endswith("_items") for key in values):
+                self._item_names = {item.get("name") for group in ("successful_items", "failed_items", "skipped_items")
+                                    for item in merged[group]}
             self._state, self._dirty = merged, True
         self._wake.set()
         return True
@@ -518,10 +533,13 @@ class LivePreview:
         with self._lock:
             if self._finished:
                 return False
-            for group in groups.values():
-                self._state[group] = [item for item in self._state[group]
-                                      if item.get("name") != name]
+            if name in self._item_names:
+                # Rare replacement path (retry/new outcome): keep latest outcome only.
+                for group in groups.values():
+                    self._state[group] = [item for item in self._state[group]
+                                          if item.get("name") != name]
             self._state[groups[outcome]].append(row)
+            self._item_names.add(name)
             for label in ("successful", "failed", "skipped"):
                 self._state[label + "_item_count"] = len(self._state[label + "_items"])
             self._dirty = True
@@ -569,10 +587,17 @@ class LivePreview:
                     or (status != "success" and self.config.notify_failure)):
                 self._events.append({**self._result, "event": "completed" if status == "success" else "failed", "timestamp": _now()})
         self._wake.set()
-        if self._thread is not None and self._thread.is_alive():
-            self._thread.join(timeout=self.config.final_wait)
+        if self._thread is not None:
+            if self._thread.is_alive():
+                self._thread.join(timeout=self.config.final_wait)
             if self._thread.is_alive():
                 self._cancel()
+                final = "cancelled"
+            else:
+                with self._lock:
+                    final = "sent" if self._delivery == "sent" else "failed"
+            with self._lock:
+                self._final_delivery = final
         return True
 
     def _cancel(self) -> None:
@@ -818,16 +843,20 @@ class RunReporting:
             self.live.update(stderr=self.stderr)
 
     def finish(self, code, error, warning):
+        """Finish live reporting; returns ``LivePreview.final_delivery`` (or None)."""
+        final = None
         try:
             if self.live:
                 self.live.finish(code, error=str(error) if error is not None else "",
                                  stderr=self.stderr, warning=bool(warning), interrupted=code == 130)
+                final = self.live.final_delivery
         finally:
             if self.live:
                 self.live.close()
             if self._token is not None:
                 _CURRENT.reset(self._token)
                 self._token = None
+        return final
 
 
 def observe(method: str, *args, **kwargs):

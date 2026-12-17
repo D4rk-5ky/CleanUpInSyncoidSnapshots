@@ -6,13 +6,45 @@ Every delivered version increments by 0.0.1. Patch values range from 0 to 99:
 0.0.98 → 0.0.99 → 0.1.0 → 0.1.1. Never create 0.0.100.
 Record every release's code and documentation changes here. Keep README.md about
 current usage and commented_code_map.md about current implementation.
-The source application version is `__version__` in CleanUpInSyncoidSnapshots.py.
-Keep `VERSIONING.md` and `versioning.md` byte-identical after every release.
+The source application version is `__version__` in CleanUpInSyncoidSnapshots.py;
+`modules/mqtt_reporting.py` carries the same value. From 0.0.23 this file is the only
+version ledger (the duplicate lowercase `versioning.md` was removed). Historical entries
+below are kept as written, including their references to files that no longer exist.
 When preserving an existing executable, record its independently checked version
 and explain how to run the current source or rebuild in a disposable copy.
 
 The initial historical archive had no version identifier or version history. It is the
 unversioned baseline; 0.0.1 is the first numbered release, with no invented prior releases.
+
+## 0.0.23 — 2026-12-17
+
+Full code review against the code map, privacy/compliance pass and a new real-environment sandbox. Every fix below was first reproduced with real files or real child processes and has a regression test that fails on 0.0.22 and passes on 0.0.23 (`tests/test_regressions.py`).
+
+Bug fixes:
+- Log retention could delete another job's logs. The filename pattern was searched rather than matched, so retention for prefix `Cleanup` also selected `OffsiteCleanup-Date-...` files in the shared `logs/` folder. Retention now matches whole filenames for exactly this prefix.
+- Emails could attach another job's logs. Attachments were chosen with a `<prefix>*` glob by modification time, so a `job` report could carry `job-weekly` files. Emails now attach exactly the current run's `.log`/`.err`; the fallback lookup matches whole filenames only.
+- Two runs with the same prefix started in the same second shared one `.log`/`.err` pair (mixed logs; one run could remove or mail the other's diagnostics). The pair is now claimed atomically; a second run waits for the next second. The filename format and retention are unchanged.
+- A UTF-8 byte-order mark in the hostnames file became part of the first hostname, silently disabling pruning for that host (in the datasets file it turned the first dataset into a failure). Input files and the TOML file now accept a leading byte-order mark; CRLF already worked and is now tested.
+- Invalid UTF-8 from a child process (ZFS diagnostics, `mail` stderr) raised `UnicodeDecodeError`; a non-UTF-8 `.err` file (for example under an ISO-8859-1 locale) crashed `MailTo`, losing the failure email. Output and log files are now decoded with replacement characters.
+- With live MQTT preview enabled, recording each snapshot outcome rescanned all earlier outcomes (quadratic): 20,000 snapshots took about 18 s of CPU (about 24 s with the publisher thread running), and large first runs could take hours. New names are now recorded in constant time.
+- `modules/mqtt_reporting.py` still reported version 0.0.20 as the Home Assistant discovery `origin` version; it now matches the application.
+- A mail that was never sent could be logged as "Mail was sent successfully". GNU mailutils 3.20 exits 0 when it cannot parse the recipient address (for example `user@@example.com`) and sends nothing. Exit status 0 together with error output from `mail` is now logged as an error with mail's own message, a hint to check `mail.recipient`, and `warning: true` in MQTT; the cleanup result and exit code are unchanged. Found by the real-mail sandbox.
+- A lost final live MQTT update was silent. The terminal live drain is bounded by `LiveFinalWaitSeconds` (default 1 s); the built executable on a busy host needed up to 2.4 s, and in a reproduction with all CPU cores busy the final update was cancelled in 8 of 8 runs, so Home Assistant kept the previous result with no trace in the logs. A cancelled or undelivered final live update is now logged as a WARNING in the `.log` naming the setting (5 s recommended). The default value, exit code, `.err` file and completion `warning` flag are unchanged. Found by the real-broker sandbox.
+- The empty `.err` file was deleted before completion MQTT reporting ran, so an `MQTT notification failed` error was written into an already-deleted file and lost from disk. The empty file is now removed only at the very end of the run. Found by the real-broker sandbox.
+
+Security and privacy:
+- An enabled mail recipient that starts with `-` or contains a line break is rejected when the configuration loads. Such a value was passed to `mail` as an option (for example `-V` printed a version, sent nothing and was logged as "Mail was sent successfully").
+- Replaced an infrastructure-specific device name in the example MQTT completion topic (config example, both Home Assistant examples, tests, README) with the placeholder `backup-server`, and the broker example with `mqtt.example.com`. The old value remains in earlier Git history.
+- Removed internal verification reports from the distribution (`VERIFICATION.md`, `PACKAGE_MANIFEST.json`) and the duplicate lowercase `versioning.md`.
+
+Tests and tooling:
+- Added `tests/test_regressions.py` (bug regressions plus guard tests for reserved example values, virtual-environment detection, code-map completeness and version consistency).
+- Added the opt-in `tests/sandbox/` suite: guarded setup/teardown of a uniquely named file-backed ZFS pool, real Syncoid, real `mail` to a local SMTP sink, a real password-protected local MQTT broker, a private ISO-8859-1 locale, and a one-command runner that tests the source and the built executable.
+
+Documentation:
+- README: log naming/sharing rules, input-file encodings, mail recipient rule, Syncoid `--identifier`, cron/systemd scheduling with PATH and overlap guidance, and testing. Updated the config example comments, the code map and this ledger.
+
+Snapshot selection, retention rules, root enforcement, dry-run behaviour, continuation settings, notification policy, MQTT topics and the CLI are otherwise unchanged. The Linux x86-64 executable was rebuilt from this source.
 
 ## 0.0.22 — 2026-12-03
 

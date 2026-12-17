@@ -1,4 +1,4 @@
-# CleanUpInSyncoidSnapshots 0.0.22 source configuration example.
+# CleanUpInSyncoidSnapshots 0.0.23 source configuration example.
 # From the project root, edit configs/config.toml (or copy this example there)
 # and run with either equivalent flag. Input examples stay beside this TOML:
 #   sudo python3 CleanUpInSyncoidSnapshots.py -c configs/config.toml
@@ -9,6 +9,8 @@
 # enabled notifications and removes the current empty .err file at finalization.
 #
 # Relative filesystem paths in this file are resolved relative to this TOML file.
+# This file, the datasets file and the hostnames file are read as UTF-8; a leading
+# byte-order mark and Windows CRLF line endings are accepted.
 
 [cleanup]
 # Operation to perform. Use "dry-run" first to preview without destroying snapshots.
@@ -48,6 +50,9 @@ continue_on_other_failures = true
 [logging]
 # Prefix used for generated .log and .err filenames. Empty uses the script basename.
 # Logs use `logs/` beside the source script or installed frozen executable.
+# Every job using the same installation shares that folder. Log retention and mail
+# attachments only ever use files whose whole name is <prefix>-Date-<timestamp>.
+# Give each job its own prefix so their logs and retention stay separate.
 prefix = "CleanUpInSyncoidSnapshots"
 
 [report]
@@ -65,7 +70,8 @@ comment = ""
 enabled = false
 
 # Recipient used only when enabled=true. The host must already have a working
-# `mail`/`mailx` command supporting -s and --attach.
+# `mail`/`mailx` command supporting -s and --attach. The recipient must not start
+# with '-' or contain line breaks (it is passed to mail as an argument).
 recipient = "you@example.com"
 
 # false = send mail only after failure; successful delete and dry-run runs do not invoke
@@ -77,7 +83,9 @@ on_success = false
 # Final completion JSON. Set true to enable the existing HA notification topic.
 MQTT_JSON_Status = false
 # Completion topic is required only when completion reporting is enabled.
-mqtt_json_topic = "homeassistant/CleanUpInSyncoidSnapshots/Zotac-RI531/status"
+# Placeholder: replace backup-server with a name for your host. Keep your existing
+# topic if Home Assistant already listens on it.
+mqtt_json_topic = "homeassistant/CleanUpInSyncoidSnapshots/backup-server/status"
 
 # Success switch does not suppress failure reports when completion MQTT is enabled.
 SendMQTTOnSuccess = false
@@ -85,7 +93,7 @@ SendMQTTOnSuccess = false
 MQTTJSONOnDryRun = true
 
 # Shared by both independent modules. Replace placeholders before enabling.
-broker_address = "mqtt.example.lan"
+broker_address = "mqtt.example.com"
 broker_port = 1883
 mqtt_username = "YOUR_MQTT_USERNAME"
 mqtt_password = "YOUR_MQTT_PASSWORD"
@@ -150,6 +158,9 @@ LiveMinPublishIntervalSeconds = 1
 # Positive interval for rediscovery after broker/HA restarts.
 LiveDiscoveryIntervalSeconds = 300
 # Best-effort terminal drain; finish and close each wait up to this many seconds.
+# The run continues as soon as the final update is sent. 1 can be too short for the
+# built executable on a busy host: a cut-off final update is logged as a WARNING.
+# Recommended: 5.
 LiveFinalWaitSeconds = 1
 # Opt into live previews; they never replace the retained last REAL result.
 LiveMQTTOnDryRun = false
@@ -160,8 +171,8 @@ LiveMQTTOnDryRun = false
 # password, client_id, qos, timeout, tls, ca_certs, certfile, keyfile.
 # enabled = false                 # alias of MQTT_JSON_Status
 # on_success = false              # alias of SendMQTTOnSuccess
-# topic = "homeassistant/CleanUpInSyncoidSnapshots/Zotac-RI531/status"
-# host = "mqtt.example.lan"        # alias of broker_address
+# topic = "homeassistant/CleanUpInSyncoidSnapshots/backup-server/status"
+# host = "mqtt.example.com"        # alias of broker_address
 # port = 1883                     # alias of broker_port
 # username = "YOUR_MQTT_USERNAME"  # alias of mqtt_username
 # password = "YOUR_MQTT_PASSWORD"  # alias of mqtt_password

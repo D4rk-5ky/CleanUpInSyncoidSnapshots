@@ -8,7 +8,7 @@ alias: CleanUpInSyncoidSnapshots completion with Pushover
 description: Typed completion JSON to Pushover; previews ignored, diagnostic tail bounded.
 triggers:
   - trigger: mqtt
-    topic: homeassistant/CleanUpInSyncoidSnapshots/Zotac-RI531/status
+    topic: homeassistant/CleanUpInSyncoidSnapshots/backup-server/status
 conditions: []
 actions:
   - variables:

@@ -779,7 +779,7 @@ class IntegrationTests(unittest.TestCase):
             self.assertEqual(loaded.retain_count,old.retain_count)
         # The tracked reference must work without an ignored local config copy.
         current=config.tomllib.loads((ROOT/'configs/config-example.toml').read_text())
-        self.assertEqual(current['mqtt']['mqtt_json_topic'],'homeassistant/CleanUpInSyncoidSnapshots/Zotac-RI531/status')
+        self.assertEqual(current['mqtt']['mqtt_json_topic'],'homeassistant/CleanUpInSyncoidSnapshots/backup-server/status')
         self.assertFalse(current['mqtt']['MQTT_JSON_Status'])
         self.assertFalse(current['mqtt']['LiveMQTTEnabled'])
 
@@ -810,7 +810,7 @@ class AutomationTests(unittest.TestCase):
         self.env.filters['bool']=lambda x,default=False: x.lower() in ('true','on','yes','1') if isinstance(x,str) else bool(x)
 
     def test_topic_guards_pushover_limits_and_actual_completion_payload(self):
-        self.assertEqual(self.spec['triggers'][0]['topic'],'homeassistant/CleanUpInSyncoidSnapshots/Zotac-RI531/status')
+        self.assertEqual(self.spec['triggers'][0]['topic'],'homeassistant/CleanUpInSyncoidSnapshots/backup-server/status')
         actions=self.spec['actions']
         self.assertIn('stop',actions[1]['then'][0])
         self.assertIn('condition',actions[3])
@@ -910,7 +910,7 @@ class LiveBrokerTests(unittest.TestCase):
         self.assertEqual(results[0]['payload']['progress_percent'],50)
         self.assertEqual(results[0]['payload']['exit_code'],12)
         self.assertTrue(all(not m['retain'] for m in messages if m['topic'].endswith(('/state','/events'))))
-        self.assertTrue(all(m['topic']!='homeassistant/CleanUpInSyncoidSnapshots/Zotac-RI531/status' for m in messages))
+        self.assertTrue(all(m['topic']!='homeassistant/CleanUpInSyncoidSnapshots/backup-server/status' for m in messages))
 
     def test_real_live_broker_rejection_preserves_job_code(self):
         live,messages=self.exchange(reject=True)
@@ -1033,7 +1033,8 @@ class LayoutTests(unittest.TestCase):
                      'CleanUpInSyncoidSnapshots-mqtt-persistent-notification.yaml'):
             self.assertTrue((ROOT/'examples'/name).is_file())
         self.assertFalse((ROOT/'home-assistant').exists())
-        self.assertTrue((ROOT/'PACKAGE_MANIFEST.json').is_file())  # Release metadata, not an example.
+        for name in ('PACKAGE_MANIFEST.json','VERIFICATION.md','versioning.md'):
+            self.assertNotIn(name, os.listdir(ROOT))  # Internal reports/duplicate ledger are not distributed.
 
     def test_external_cwd_cli_and_config_relative_input_paths(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -133,8 +133,11 @@ def load_config(path: str, default_log_prefix: str):
         )
 
     config_path = Path(path).expanduser().resolve()
-    with config_path.open("rb") as stream:
-        document = tomllib.load(stream)
+    raw = config_path.read_bytes()
+    # Accept a UTF-8 byte-order mark (common from Windows editors); TOML parsers reject it.
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    document = tomllib.loads(raw.decode("utf-8"))
 
     if not isinstance(document, dict):
         raise ValueError("Configuration root must be a TOML document")
@@ -194,6 +197,10 @@ def load_config(path: str, default_log_prefix: str):
     mail_on_success = _boolean(mail, "mail", "on_success", False)
     if mail_enabled and not mail_recipient.strip():
         raise ValueError("mail.recipient must be a nonempty string when mail.enabled=true")
+    if mail_enabled and (mail_recipient.strip().startswith("-") or any(c in mail_recipient for c in "\r\n")):
+        # The recipient is passed to mail(1) as an argument; a leading '-' would be
+        # read as a mail option (for example -V prints a version, sends nothing and exits 0).
+        raise ValueError("mail.recipient must not start with '-' or contain line breaks")
     send_mail = mail_recipient.strip() if mail_enabled else None
 
     mqtt_config, live_config = configure_reporting(mqtt, config_path, log_prefix)
