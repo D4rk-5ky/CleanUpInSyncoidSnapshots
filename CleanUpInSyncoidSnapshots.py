@@ -14,7 +14,7 @@ from modules.mqtt_notifications import build_mqtt_report, notify_mqtt, publish_w
 from modules.mqtt_reporting import RunReporting, observe, run_worker_if_requested
 
 
-__version__ = "0.0.24"
+__version__ = "0.0.25"
 
 
 class ReportWarningHandler(logging.Handler):
@@ -200,6 +200,32 @@ def is_missing_dataset_error(error: CommandError) -> bool:
     return "dataset does not exist" in (error.stderr or "").lower()
 
 
+def is_held_snapshot_error(error: CommandError) -> bool:
+    """Return True only for a ``zfs destroy`` refused because the snapshot has a user hold.
+
+    OpenZFS (libzfs, checked in 2.4.1) prints ``cannot destroy snapshot NAME: it's being
+    held. Run 'zfs holds -r NAME' to see holders.``. Syncoid's ``--use-hold`` keeps such a
+    hold on the newest sync snapshot, and a running ``zfs send`` holds its snapshot
+    briefly. Matching is on that English text; any other or translated message stays an
+    ordinary failure.
+    """
+    cmd = list(getattr(error, "cmd", []) or [])
+    return cmd[:2] == ["zfs", "destroy"] and "it's being held" in (error.stderr or "").lower()
+
+
+def log_command_failure(error_logger: Optional[logging.Logger], cmd, returncode: int,
+                        stdout: str, stderr: str, log_stdout: bool = True,
+                        log_stderr: bool = True) -> None:
+    """Write the standard ``Command failed`` lines for one checked command to the error log."""
+    if not error_logger:
+        return
+    error_logger.error(f"Command failed (rc={returncode}): {' '.join(cmd)}")
+    if log_stderr and stderr:
+        error_logger.error(f"stderr:\n{stderr}")
+    if log_stdout and stdout:
+        error_logger.error(f"stdout:\n{stdout}")
+
+
 def run_cmd(
     cmd,
     logger: logging.Logger | None = None,
@@ -237,14 +263,7 @@ def run_cmd(
         if logger and log_stdout and stdout:
             logger.debug(f"Command stdout:\n{stdout}")
     else:
-        if error_logger:
-            error_logger.error(
-                f"Command failed (rc={proc.returncode}): {' '.join(cmd)}"
-            )
-            if log_stderr and stderr:
-                error_logger.error(f"stderr:\n{stderr}")
-            if log_stdout and stdout:
-                error_logger.error(f"stdout:\n{stdout}")
+        log_command_failure(error_logger, cmd, proc.returncode, stdout, stderr, log_stdout, log_stderr)
 
         if check:
             error = CommandError(cmd, proc.returncode, stdout, stderr)
@@ -598,6 +617,7 @@ def delete_syncoid_snapshots(
     cutoff_utc = (now_utc - older_than) if older_than else None
 
     total_delete = 0
+    total_held = 0
     total_matched = 0
 
     first_host_printed = True
@@ -654,13 +674,31 @@ def delete_syncoid_snapshots(
                 observe("item", "skipped", snap_name, "Dry-run: would delete; no destruction", dataset=dataset, hostname=host)
             else:
                 try:
+                    # Failures are logged below, so a held snapshot is not written to
+                    # the error log as if the run had failed.
                     run_cmd(
                         ["zfs", "destroy", snap_name],
                         logger=logger,
-                        error_logger=error_logger,
+                        error_logger=None,
                         check=True,
                     )
                 except CommandError as exc:
+                    if is_held_snapshot_error(exc):
+                        # Expected with Syncoid --use-hold: the hold protects the newest
+                        # sync snapshot. Skip it with a clear warning and keep pruning
+                        # the remaining selected snapshots of this dataset.
+                        total_held += 1
+                        logger.warning(
+                            f"[{dataset}] Skipped held snapshot (ZFS refused to destroy it: it's being held): "
+                            f"{snap_name}. This is not counted as a failure. See the holders with: "
+                            f"zfs holds -r '{snap_name}'. Syncoid --use-hold keeps a hold on the newest "
+                            "sync snapshot; set retain_count = 1 or higher so it is not selected."
+                        )
+                        observe("item", "skipped", snap_name,
+                                "Held by a ZFS user hold (zfs holds -r); not destroyed",
+                                dataset=dataset, hostname=host)
+                        continue
+                    log_command_failure(error_logger, exc.cmd, exc.returncode, exc.stdout, exc.stderr)
                     observe("item", "failure", snap_name, str(exc), dataset=dataset, hostname=host,
                             exit_code=exc.returncode, stderr=(exc.stderr or "")[-4000:])
                     raise
@@ -674,9 +712,19 @@ def delete_syncoid_snapshots(
         logger.info(f"[{dataset}] DRY-RUN complete. Snapshots that WOULD be deleted: {total_delete}")
     else:
         log_blank_line(logger)
-        logger.info(f"[{dataset}] Syncoid pruning done. Deleted total: {total_delete}")
+        if total_held:
+            logger.info(
+                f"[{dataset}] Syncoid pruning done. Deleted total: {total_delete - total_held} "
+                f"(selected {total_delete}, skipped because held: {total_held})"
+            )
+        else:
+            logger.info(f"[{dataset}] Syncoid pruning done. Deleted total: {total_delete}")
 
-    return {"dataset": dataset, "matched": total_matched, "selected": total_delete}
+    report = {"dataset": dataset, "matched": total_matched, "selected": total_delete}
+    if not dry_run:
+        # Delete mode only, so the dry-run report and its MQTT payload are unchanged.
+        report["held"] = total_held
+    return report
 
 
 def log_dry_run_report(logger: logging.Logger, report: dict) -> None:
@@ -1095,6 +1143,7 @@ def run_cleanup(args, state):
             logger.info("Starting snapshot deletion...")
             print_separator(logger)
 
+        snapshots_held = 0
         for dataset_index, dataset in enumerate(work, start=1):
             observe("update", phase="processing_dataset", current_item=dataset,
                     current_dataset=dataset, current_dataset_index=dataset_index)
@@ -1108,6 +1157,7 @@ def run_cleanup(args, state):
                     retain_count,
                     dry_run,
                 )
+                snapshots_held += dataset_report.get("held", 0)
                 observe("update", current_item=dataset)
                 observe("dataset_completed", dataset_report)
                 if dry_run_report is not None:
@@ -1128,6 +1178,11 @@ def run_cleanup(args, state):
             logger.info("Snapshot dry-run completed.")
         else:
             logger.info("Snapshot deletion completed.")
+        if snapshots_held:
+            logger.warning(
+                f"{snapshots_held} held snapshot(s) were skipped and not destroyed. They are not "
+                "failures; see the 'Skipped held snapshot' warnings above."
+            )
 
         if dataset_failures:
             dataset_failure = DatasetFailuresError(dataset_failures)
