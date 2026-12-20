@@ -997,7 +997,9 @@ class DatasetFileProgressTests(unittest.TestCase):
         self.assertEqual(state['progress_percent'],40)
 
     def test_duplicate_entries_and_empty_file_use_exact_existing_input_rules(self):
-        for text,total in (('tank/repeated\n\ntank/repeated\n',2),(' \n\n',0)):
+        # Since 0.0.24 a repeated dataset is processed once (it was processed twice and
+        # double-counted in dry-run reports before).
+        for text,total in (('tank/repeated\n\ntank/repeated\n',1),(' \n\n',0)):
             reports,state,commands,error,batches,observer=self.run_job(datasets_text=text,empty_snapshots=True)
             self.assertIsNone(error)
             self.assertEqual((state['completed'],state['total']),(total,total))
