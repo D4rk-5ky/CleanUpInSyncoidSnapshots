@@ -15,6 +15,9 @@ OpenZFS 2.x semantics (zfs-list(8)):
 State lives in the JSON file named by ``FAKE_ZFS_STATE``:
 ``{"datasets": ["pool/a", ...], "snapshots": ["pool/a@snap", ...]}``. Every
 invocation is appended as a JSON line to ``FAKE_ZFS_STATE + ".calls"``.
+Optional ``"held": [snapshot, ...]`` makes ``zfs destroy`` refuse those snapshots with
+the real OpenZFS "it's being held" diagnostic; ``"destroy_fails"`` refuses with
+"permission denied".
 """
 
 import json
@@ -56,6 +59,11 @@ def main(argv) -> int:
         target = rest[0]
         if target not in snapshots:
             print(f"could not find any snapshots to destroy; check snapshot names.", file=sys.stderr)
+            return 1
+        if target in state.get("held", []):
+            # Exact OpenZFS 2.4.1 libzfs text for a snapshot with a user hold.
+            print(f"cannot destroy snapshot {target}: it's being held. "
+                  f"Run 'zfs holds -r {target}' to see holders.", file=sys.stderr)
             return 1
         if target in state.get("destroy_fails", []):
             print(f"cannot destroy snapshot {target}: permission denied", file=sys.stderr)

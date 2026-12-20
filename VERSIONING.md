@@ -16,6 +16,31 @@ and explain how to run the current source or rebuild in a disposable copy.
 The initial historical archive had no version identifier or version history. It is the
 unversioned baseline; 0.0.1 is the first numbered release, with no invented prior releases.
 
+## 0.0.25 — 2026-12-20
+
+Held snapshots no longer stop pruning or fail the run. Reproduced with the stand-in `zfs` child process before the fix; the tests in `tests/test_held_snapshots.py` fail on 0.0.24 and pass on 0.0.25 (except the two guard tests marked there).
+
+Bug fixes:
+- A snapshot with a ZFS user hold made `zfs destroy` fail with `it's being held. Run 'zfs holds -r ...' to see holders.` (exact OpenZFS 2.4.1 libzfs text). Syncoid 2.3's `--use-hold` keeps such a hold on the newest sync snapshot of each replicated dataset. Because snapshots are destroyed newest-first, that one held snapshot stopped all further pruning in the dataset (its older, unheld snapshots were never attempted) and made the whole run exit 1. This showed up once ` : -r` entries started including volumes. A held snapshot is now skipped with a WARNING in the `.log` that names the snapshot and the `zfs holds -r` command; the remaining selected snapshots of the dataset are still destroyed, nothing is written to the `.err` file, and the run is not failed by it. A run-level `WARNING - N held snapshot(s) were skipped and not destroyed.` line is added when it happens.
+
+Unchanged:
+- Every other `zfs destroy` failure, including a different or translated message, is still a dataset failure handled by `continue_on_other_failures`.
+- Dry-run never calls `zfs destroy`, so it still lists held snapshots as "would delete".
+- The dry-run report and MQTT payloads are unchanged. In delete mode the internal per-dataset result gains a `held` count used for the summary.
+
+Internal:
+- New `is_held_snapshot_error` and `log_command_failure` (the existing `Command failed` / `stderr:` error lines, now shared by `run_cmd` and the destroy step).
+
+Documentation:
+- README section "Held snapshots", `retain_count` note in `configs/config-example.toml`, code map.
+
+Tests and tooling:
+- New `tests/test_held_snapshots.py` (5 tests); `tests/fake_zfs.py` gains a `held` state list that prints the real OpenZFS message.
+- New sandbox test `test_12_held_snapshot_is_skipped_with_warning_and_older_ones_pruned` (real `zfs hold` on a zvol snapshot).
+
+Executable:
+- `dist/CleanUpInSyncoidSnapshots` rebuilt from the 0.0.25 source.
+
 ## 0.0.24 — 2026-12-20
 
 Compliance pass and a working recursive dataset option. The 0.0.23 Git commit was titled as adding `: -r` / `: --recursive` dataset options, but no such option existed in the code: a line such as `tank/data : -r` was sent to ZFS as a dataset named `tank/data : -r`, failed with `dataset does not exist`, and no descendant was ever processed. Both problems below were reproduced with the real application and a stand-in `zfs` child process before being fixed; the tests in `tests/test_recursive.py` fail on 0.0.23 and pass on 0.0.24 (except the guard tests marked there).

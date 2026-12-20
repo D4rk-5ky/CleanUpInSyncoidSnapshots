@@ -2,9 +2,9 @@
 
 CleanUpInSyncoidSnapshots removes matching Syncoid-created ZFS snapshots, can preview the exact deletion set first, produces a final dry-run report, prunes its own log groups with the same retention settings, and can optionally send email and typed MQTT completion reports, and offers independent Home Assistant live preview of snapshot decisions and deletions.
 
-Current source application version: **0.0.24**. Run `python3 CleanUpInSyncoidSnapshots.py --version` to confirm it.
+Current source application version: **0.0.25**. Run `python3 CleanUpInSyncoidSnapshots.py --version` to confirm it.
 
-The included `dist/CleanUpInSyncoidSnapshots` is rebuilt from the **0.0.24** source for Linux x86-64. It bundles Python and the MQTT dependencies. Built and tested on glibc 2.43; compatibility with older distributions is unverified. Build on your target platform with the helper below when needed.
+The included `dist/CleanUpInSyncoidSnapshots` is rebuilt from the **0.0.25** source for Linux x86-64. It bundles Python and the MQTT dependencies. Built and tested on glibc 2.43; compatibility with older distributions is unverified. Build on your target platform with the helper below when needed.
 
 ## Requirements
 
@@ -255,7 +255,7 @@ To display the installed application version without running cleanup:
 python3 CleanUpInSyncoidSnapshots.py --version
 ```
 
-The rebuilt frozen executable exposes the same CLI; its `--version` reports 0.0.24:
+The rebuilt frozen executable exposes the same CLI; its `--version` reports 0.0.25:
 
 ```bash
 ./dist/CleanUpInSyncoidSnapshots --help
@@ -346,7 +346,25 @@ Each snapshot is destroyed individually with:
 zfs destroy SNAPSHOT
 ```
 
-No recursive or force flags are added to `zfs destroy`; ` : -r` entries only add `-r` to the read-only `zfs list` that finds the descendants. Any checked `zfs list` or `zfs destroy` failure makes the final run fail, and deletions already completed are not rolled back. By default, a dataset-level command failure is recorded and processing moves on to the next configured dataset. Set `continue_on_missing_dataset = false` to stop immediately on the explicit missing-dataset diagnostic, or set `continue_on_other_failures = false` to stop immediately on other checked ZFS list/destroy failures. A failed `zfs destroy` stops further snapshot processing inside that dataset before the outer loop decides whether to continue with the next dataset.
+No recursive or force flags are added to `zfs destroy`; ` : -r` entries only add `-r` to the read-only `zfs list` that finds the descendants. Apart from held snapshots (next section), any checked `zfs list` or `zfs destroy` failure makes the final run fail, and deletions already completed are not rolled back. By default, a dataset-level command failure is recorded and processing moves on to the next configured dataset. Set `continue_on_missing_dataset = false` to stop immediately on the explicit missing-dataset diagnostic, or set `continue_on_other_failures = false` to stop immediately on other checked ZFS list/destroy failures. A failed `zfs destroy` stops further snapshot processing inside that dataset before the outer loop decides whether to continue with the next dataset.
+
+### Held snapshots
+
+ZFS refuses to destroy a snapshot that has a user hold and prints `cannot destroy snapshot NAME: it's being held. Run 'zfs holds -r NAME' to see holders.` Common holders:
+
+- Syncoid's `--use-hold` option keeps a hold (tag `syncoid_<identifier><hostname>`) on the newest sync snapshot of each replicated dataset and releases it after the next successful replication, so the base for the next incremental send cannot be deleted.
+- A running `zfs send` holds the snapshot it sends until the send ends.
+
+When `zfs destroy` reports exactly this message, the snapshot is **skipped, not counted as a failure**: the run logs a `WARNING - [DATASET] Skipped held snapshot ...` line naming the snapshot and the `zfs holds -r` command, keeps pruning the remaining selected snapshots of that dataset, and ends with `WARNING - N held snapshot(s) were skipped and not destroyed.` Nothing is written to the `.err` file for it, the exit code stays 0, and the dataset line reads `Deleted total: X (selected Y, skipped because held: Z)`. The held snapshot is selected again on the next run and skipped again while the hold exists. Any other destroy error, including a translated or different message, is still a failure as described above.
+
+A dry-run never calls `zfs destroy`, so it cannot see holds: it lists held snapshots as "would delete".
+
+If the held snapshot is Syncoid's newest sync snapshot, the warning means the configuration selects the snapshot Syncoid needs for its next incremental run. Set `retain_count = 1` or higher (or use `older_than`) so the newest snapshot per host and dataset is never selected. To see or remove a hold yourself:
+
+```bash
+sudo zfs holds -r 'pool/dataset@snapshot'
+sudo zfs release TAG 'pool/dataset@snapshot'   # only if you are sure nothing needs it
+```
 
 ## Log retention behavior
 
@@ -419,7 +437,7 @@ A final MQTT message is JSON with these fields:
   "command": "delete",
   "dry_run": false,
   "comment": "",
-  "version": "0.0.24",
+  "version": "0.0.25",
   "timestamp": "2026-10-27T12:00:00+00:00",
   "host": "nas-host",
   "run_id": "unique-run-identifier",
@@ -480,6 +498,7 @@ Runtime helpers are in `modules/`, the distributed configuration/input examples 
 - `examples/success-failure-automation.yaml`, `examples/live-preview-card.yaml` - commented completion/Pushover and manufacturer-discovered Markdown card examples.
 - `tests/test_mqtt_reporting.py` - reporting, lifecycle, rendering and localhost integration regressions.
 - `tests/test_regressions.py` - regression tests for bugs fixed in 0.0.23 plus privacy, version and code-map guard tests.
+- `tests/test_held_snapshots.py` - tests for held snapshots (skipped with a warning, the rest of the dataset still pruned), using the same harness.
 - `tests/test_recursive.py` - tests for ` : -r` dataset entries and duplicate handling, run through the real application with `tests/fake_zfs.py` (a stand-in `zfs` child process) on `PATH`.
 - `tests/sandbox/` - opt-in real-environment sandbox (real ZFS pool, Syncoid, mail and MQTT broker) for disposable VMs; see `tests/sandbox/README.md`.
 - `requirements.txt` - Python 3.10 TOML compatibility dependency.

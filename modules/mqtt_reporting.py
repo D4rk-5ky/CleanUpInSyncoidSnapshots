@@ -59,7 +59,7 @@ import time
 from typing import Any, Mapping, Sequence
 import uuid
 
-__version__ = "0.0.24"
+__version__ = "0.0.25"
 WORKER_FLAG = "--ha-live-preview-worker"
 STDERR_LIMIT = 4000
 
