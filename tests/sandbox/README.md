@@ -79,6 +79,7 @@ status is nonzero. Each test also destroys its own datasets and fails loudly if 
 | `test_09` | SIGKILL during deletion, then a clean rerun. |
 | `test_10` | Malformed mail recipient with the real `mail`: mailutils exits 0 and sends nothing; the app must not log "Mail was sent successfully" and must keep mailutils' own message in the `.err` file. |
 | `test_11` | Recursive dataset entry (`<parent> : -r`) against a real tree: nested filesystems (one name with spaces), a zvol, an overlapping explicit child line and a sibling outside the entry. Dry-run reports each dataset once; delete keeps the newest matching snapshot per dataset (retention is per dataset, not across the tree), leaves other hosts' snapshots and the sibling alone, and file data is unchanged by SHA-256. |
+| `test_12` | Real `zfs hold` on the newest snapshot of a zvol (like Syncoid `--use-hold`): the held snapshot is skipped with a WARNING and kept, older ones are destroyed, exit 0 and an empty `.err` file. The test releases its hold before cleanup. |
 
 After every application run, the tests also check for `Traceback` (except on the documented
 fatal path for a missing input file), for `--- Logging error ---`, and that the secret is absent.

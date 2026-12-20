@@ -553,6 +553,30 @@ class SandboxTests(unittest.TestCase):
         self.assertEqual(len(snapshots(sibling)), 3, "a dataset outside the recursive entry is untouched")
         self.assertEqual({**sha256_tree(parent_mount), **sha256_tree(child_mount)}, data_before)
 
+    def test_12_held_snapshot_is_skipped_with_warning_and_older_ones_pruned(self):
+        # Real user hold on the newest sync snapshot of a zvol, like Syncoid --use-hold.
+        parent, _ = self.dataset("held")
+        zvol = f"{parent}/vm.block"
+        zfs("create", "-V", "8M", zvol)
+        days = [stamp(self.now - datetime.timedelta(days=d)) for d in (30, 20, 10)]
+        names = [f"syncoid_hostA_{d}" for d in days]
+        self.snap(zvol, *names)
+        newest = f"{zvol}@{names[-1]}"
+        tag = f"syncoid_sbx{secrets.token_hex(2)}"
+        zfs("hold", tag, newest)
+        # Registered after setUp's cleanup, so it runs first: release before destroy -r.
+        self.addCleanup(lambda: zfs("release", tag, newest, check=False))
+        self.write_inputs([f"{parent} : -r"], ["hostA"])
+        cfg, _ = self.config("delete", older_than="", retain=0)
+        result = self.run_app(cfg)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace")[-2000:])
+        self.assertEqual(snapshots(zvol), {names[-1]}, "older snapshots are pruned, the held one stays")
+        log = self.log_text(result, "log")
+        self.assertIn(f"Skipped held snapshot (ZFS refused to destroy it: it's being held): {newest}", log)
+        self.assertIn("1 held snapshot(s) were skipped", log)
+        self.assertEqual(self.log_text(result, "err"), "", "a held snapshot is not an error")
+        self.assertIn(tag, zfs("holds", "-H", newest).stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
