@@ -2,9 +2,9 @@
 
 CleanUpInSyncoidSnapshots removes matching Syncoid-created ZFS snapshots, can preview the exact deletion set first, produces a final dry-run report, prunes its own log groups with the same retention settings, and can optionally send email and typed MQTT completion reports, and offers independent Home Assistant live preview of snapshot decisions and deletions.
 
-Current source application version: **0.0.23**. Run `python3 CleanUpInSyncoidSnapshots.py --version` to confirm it.
+Current source application version: **0.0.24**. Run `python3 CleanUpInSyncoidSnapshots.py --version` to confirm it.
 
-The included `dist/CleanUpInSyncoidSnapshots` is rebuilt from the **0.0.23** source for Linux x86-64. It bundles Python and the MQTT dependencies. Built and tested on glibc 2.43; compatibility with older distributions is unverified. Build on your target platform with the helper below when needed.
+The included `dist/CleanUpInSyncoidSnapshots` is rebuilt from the **0.0.24** source for Linux x86-64. It bundles Python and the MQTT dependencies. Built and tested on glibc 2.43; compatibility with older distributions is unverified. Build on your target platform with the helper below when needed.
 
 ## Requirements
 
@@ -94,7 +94,7 @@ The example defaults to `command = "dry-run"`, with both mail and MQTT disabled.
 | Setting | Required/default | Meaning |
 | --- | --- | --- |
 | `command` | Required | `"dry-run"` previews candidates; `"delete"` performs snapshot destruction. |
-| `datasets_file` | Required | File containing one exact local ZFS dataset per non-empty line. Dataset-level ZFS failures always make the final run fail; the two continuation options below decide whether later configured datasets are still attempted. |
+| `datasets_file` | Required | File containing one exact local ZFS dataset per non-empty line. Add ` : -r` (or ` : --recursive`) after a dataset to also process all its descendant filesystems and volumes; see [Dataset and hostname files](#dataset-and-hostname-files). Dataset-level ZFS failures always make the final run fail; the two continuation options below decide whether later configured datasets are still attempted. |
 | `syncoid_hosts_file` | Required | File containing Syncoid hostnames, one per line. Blank lines and whole-line `#` comments are ignored. |
 | `older_than` | `""` | Optional age cutoff such as `7d`, `2w`, or `3m`. `m` means 30 days. Empty disables the age cutoff. |
 | `retain_count` | `0` | Protect the newest N matching snapshots per hostname/dataset and the newest N log timestamp groups. Negative values are normalized to 0. |
@@ -177,10 +177,24 @@ Example dataset file:
 
 ```text
 tank/data
-tank/backups
+tank/backups : -r
+tank/vm-disks : --recursive
 ```
 
-Input files are read as UTF-8. A leading byte-order mark and Windows CRLF line endings are accepted (the same applies to the TOML file). Blank dataset lines are ignored. Dataset comments are not supported. The script processes only the explicitly listed datasets and does not ask ZFS for recursive dataset traversal. Dataset-level checked ZFS failures are always recorded as failures. With the default continuation settings, the script moves on to later configured datasets after either an explicit missing-dataset error or another checked ZFS list/destroy failure; both behaviors can be disabled independently in `[cleanup]`.
+Input files are read as UTF-8. A leading byte-order mark and Windows CRLF line endings are accepted (the same applies to the TOML file). Blank dataset lines are ignored. Dataset comments are not supported.
+
+A plain line processes exactly that dataset. A line ending in ` : -r` or ` : --recursive` processes that dataset **and every descendant filesystem and volume** (all depths). Spaces around the colon are optional (`tank/backups:-r` works too), and dataset names may contain spaces. How recursion works:
+
+- Before anything is pruned, each recursive entry is expanded with the read-only command `zfs list -H -o name -t filesystem,volume -r DATASET`. Descendants that exist at that moment are included; datasets created later are picked up on the next run.
+- Every dataset in the expanded list is then pruned **on its own**, exactly like an explicitly listed dataset: `retain_count` and `older_than` apply per dataset and per hostname, never across the whole tree. With `retain_count = 2`, each child keeps its own newest 2 Syncoid snapshots.
+- `-r` is used only for that listing. Snapshots are still destroyed one at a time with plain `zfs destroy DATASET@SNAPSHOT`; recursive or forced destroys are never used.
+- A dataset is processed at most once per run. If it is listed twice, or is also inside a recursive entry, later occurrences are skipped and the log says `already scheduled earlier in this run; skipping the duplicate entry`.
+- If ZFS cannot list a recursive entry (for example `dataset does not exist`), it is a dataset failure handled by the same continuation options as any other dataset. Because expansion happens first, `continue_*` set to `false` stops the run before any snapshot of any dataset is pruned.
+- Anything else after ` : -` (for example a typo such as `tank/data : --recurse`) stops the run with `Unknown dataset option ...` before any ZFS command is run. A colon elsewhere in a dataset name (valid in ZFS) is left alone; a name that itself ends in `:-something` cannot be used.
+
+Recursion includes every descendant, including datasets that are not Syncoid targets. Only snapshots whose names match the configured Syncoid hostnames are ever selected, but run a `dry-run` first and check the per-dataset lines in the dry-run report.
+
+Dataset-level checked ZFS failures are always recorded as failures. With the default continuation settings, the script moves on to later configured datasets after either an explicit missing-dataset error or another checked ZFS list/destroy failure; both behaviors can be disabled independently in `[cleanup]`.
 
 Example hostname file:
 
@@ -241,7 +255,7 @@ To display the installed application version without running cleanup:
 python3 CleanUpInSyncoidSnapshots.py --version
 ```
 
-The rebuilt frozen executable exposes the same CLI; its `--version` reports 0.0.23:
+The rebuilt frozen executable exposes the same CLI; its `--version` reports 0.0.24:
 
 ```bash
 ./dist/CleanUpInSyncoidSnapshots --help
@@ -332,7 +346,7 @@ Each snapshot is destroyed individually with:
 zfs destroy SNAPSHOT
 ```
 
-No recursive or force flags are added. Any checked `zfs list` or `zfs destroy` failure makes the final run fail, and deletions already completed are not rolled back. By default, a dataset-level command failure is recorded and processing moves on to the next configured dataset. Set `continue_on_missing_dataset = false` to stop immediately on the explicit missing-dataset diagnostic, or set `continue_on_other_failures = false` to stop immediately on other checked ZFS list/destroy failures. A failed `zfs destroy` stops further snapshot processing inside that dataset before the outer loop decides whether to continue with the next dataset.
+No recursive or force flags are added to `zfs destroy`; ` : -r` entries only add `-r` to the read-only `zfs list` that finds the descendants. Any checked `zfs list` or `zfs destroy` failure makes the final run fail, and deletions already completed are not rolled back. By default, a dataset-level command failure is recorded and processing moves on to the next configured dataset. Set `continue_on_missing_dataset = false` to stop immediately on the explicit missing-dataset diagnostic, or set `continue_on_other_failures = false` to stop immediately on other checked ZFS list/destroy failures. A failed `zfs destroy` stops further snapshot processing inside that dataset before the outer loop decides whether to continue with the next dataset.
 
 ## Log retention behavior
 
@@ -375,7 +389,8 @@ When one or more dataset failures were continued, the application combines them 
 
 After entering snapshot processing, a dry-run writes a final `DRY-RUN REPORT` to the normal log. Configuration, log-setup, or root-check failures occur before that report is initialized. On a successful dry-run, old-log retention is previewed first so those counts are included too. The report contains:
 
-- configured dataset count;
+- configured dataset count (non-empty lines in the datasets file);
+- datasets to process, after ` : -r` entries are expanded and duplicates removed;
 - successfully completed dataset count;
 - dataset failure count;
 - total matching Syncoid snapshot count;
@@ -404,7 +419,7 @@ A final MQTT message is JSON with these fields:
   "command": "delete",
   "dry_run": false,
   "comment": "",
-  "version": "0.0.23",
+  "version": "0.0.24",
   "timestamp": "2026-10-27T12:00:00+00:00",
   "host": "nas-host",
   "run_id": "unique-run-identifier",
@@ -422,6 +437,7 @@ Dry-run MQTT reports additionally contain a `dry_run_report` object such as:
 ```json
 {
   "datasets_configured": 2,
+  "datasets_to_process": 2,
   "datasets_completed": 2,
   "dataset_failures": 0,
   "snapshots_matched": 18,
@@ -440,7 +456,7 @@ Dry-run MQTT reports additionally contain a `dry_run_report` object such as:
 
 ## Home Assistant examples
 
-`examples/live-preview-card.yaml` remains a Markdown card with `content: |`. Match its manufacturer variable to `LiveManufacturer`. It discovers devices automatically, follows stable role markers after entity renames, displays snapshot outcomes/reasons, dataset scan details, actual stderr, runtime and heartbeat, and labels retained prior results. Main progress counts entries in `datasets_file`: with five nonblank entries, two processed entries show **Datasets: 2 / 5 processed (40%)**. The current dataset also has a one-based position (for example, position 3 / 5 while the third is running). Failed attempts count as processed while keeping the job failed; interruptions leave the current entry unfinished. Blank lines are ignored and repeated entries count separately. The total is known as soon as the file is read, independent of snapshot counts or listing failures. Snapshot outcomes have their own labels/counters; they do not advance dataset progress. Before reading the file, totals stay unknown. Cleanup has no measured byte or transfer rate, so transfer panels are hidden. A lost heartbeat for a newer run never reuses an older success as that run's outcome.
+`examples/live-preview-card.yaml` remains a Markdown card with `content: |`. Match its manufacturer variable to `LiveManufacturer`. It discovers devices automatically, follows stable role markers after entity renames, displays snapshot outcomes/reasons, dataset scan details, actual stderr, runtime and heartbeat, and labels retained prior results. Main progress counts entries in `datasets_file`: with five nonblank entries, two processed entries show **Datasets: 2 / 5 processed (40%)**. The current dataset also has a one-based position (for example, position 3 / 5 while the third is running). Failed attempts count as processed while keeping the job failed; interruptions leave the current entry unfinished. Blank lines are ignored and a repeated dataset is processed and counted once. The total is the number of entries as soon as the file is read; after ` : -r` entries are expanded it becomes the number of datasets to process (plus any recursive entry that could not be listed), independent of snapshot counts. Snapshot outcomes have their own labels/counters; they do not advance dataset progress. Before reading the file, totals stay unknown. Cleanup has no measured byte or transfer rate, so transfer panels are hidden. A lost heartbeat for a newer run never reuses an older success as that run's outcome.
 
 `examples/success-failure-automation.yaml` is a completion-only Pushover example on the existing completion topic. Its comments explain the action placeholder and duplicate-notification handling. It rejects previews and inconsistent reports before actions; live state/events never trigger it. It adds no scheduling or job sequence. Install examples manually after reviewing the module/config comments; tests do not modify HA or send live notifications.
 
@@ -464,6 +480,7 @@ Runtime helpers are in `modules/`, the distributed configuration/input examples 
 - `examples/success-failure-automation.yaml`, `examples/live-preview-card.yaml` - commented completion/Pushover and manufacturer-discovered Markdown card examples.
 - `tests/test_mqtt_reporting.py` - reporting, lifecycle, rendering and localhost integration regressions.
 - `tests/test_regressions.py` - regression tests for bugs fixed in 0.0.23 plus privacy, version and code-map guard tests.
+- `tests/test_recursive.py` - tests for ` : -r` dataset entries and duplicate handling, run through the real application with `tests/fake_zfs.py` (a stand-in `zfs` child process) on `PATH`.
 - `tests/sandbox/` - opt-in real-environment sandbox (real ZFS pool, Syncoid, mail and MQTT broker) for disposable VMs; see `tests/sandbox/README.md`.
 - `requirements.txt` - Python 3.10 TOML compatibility dependency.
 - `requirements-mqtt.txt` - optional MQTT dependency plus base requirements.

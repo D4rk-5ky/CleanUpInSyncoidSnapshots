@@ -20,12 +20,14 @@ optional LiveDeviceID can pin an identity (must remain unique per host/job).
 Renaming sensors is supported by live_preview_role attributes.
 
 Live job_type is syncoid_snapshot_cleanup. Main progress uses item_unit=datasets:
-total is the number of nonempty entries read from datasets_file, completed counts
-finished dataset attempts (success OR checked failure), and current_dataset_index
-is the one-based position currently being processed. A five-entry file therefore
-has max 5 from the start: after two attempts, progress is 2 / 5 (40%). Interrupts
-leave the current entry unfinished. Failed listings do not erase the known total.
-Blank lines are ignored as before; repeated entries count in their file order.
+total starts as the number of nonempty entries read from datasets_file
+(datasets_configured). Once ": -r" entries are expanded and duplicates removed, total
+becomes datasets_total: every dataset that will be attempted plus failed expansions.
+completed counts finished dataset attempts (success OR checked failure), and
+current_dataset_index is the one-based position in that processing list. A five-entry
+file without ": -r" or duplicates has max 5: after two attempts, progress is 2 / 5
+(40%). Interrupts leave the current entry unfinished. Failed listings do not erase the
+known total. Blank lines are ignored; a dataset listed twice is processed once.
 Outcome arrays remain snapshots, identified by outcome_item_unit=snapshots;
 retained/too-new/invalid/dry-run snapshots are skipped outcomes. Snapshot outcomes
 never advance dataset progress. Before the input file is read, total stays null.
@@ -57,7 +59,7 @@ import time
 from typing import Any, Mapping, Sequence
 import uuid
 
-__version__ = "0.0.23"
+__version__ = "0.0.24"
 WORKER_FLAG = "--ha-live-preview-worker"
 STDERR_LIMIT = 4000
 
@@ -771,7 +773,8 @@ class RunReporting:
         self.stderr = ""
         self.failed_datasets = []
         self.completed = 0
-        self.details = {"datasets_configured": None, "datasets_completed": 0, "datasets_processed": 0,
+        self.details = {"datasets_configured": None, "datasets_total": None,
+                        "datasets_completed": 0, "datasets_processed": 0,
                         "current_dataset_index": None, "snapshots_processed": 0,
                         "dataset_failures": 0, "snapshots_matched": 0,
                         "snapshots_selected": 0, "snapshots_destroyed": 0,
@@ -794,8 +797,10 @@ class RunReporting:
         self.completed = self.details["datasets_completed"] + self.details["dataset_failures"]
         self.details["datasets_processed"] = self.completed
         if self.live:
-            values = {"details": self.details, "completed": self.completed,
-                      "total": self.details["datasets_configured"]}
+            total = self.details["datasets_total"]
+            if total is None:
+                total = self.details["datasets_configured"]
+            values = {"details": self.details, "completed": self.completed, "total": total}
             if phase is not None:
                 values["phase"] = phase
             if current_item is not None:
