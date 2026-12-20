@@ -26,3 +26,4 @@ tank/example-services/example-service-22
 tank/example-services/example-service-23
 tank/example-services/example-service-24
 tank/example-services/example-service-25
+tank/example-backups : -r

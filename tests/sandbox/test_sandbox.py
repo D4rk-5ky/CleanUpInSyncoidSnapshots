@@ -522,6 +522,37 @@ class SandboxTests(unittest.TestCase):
         self.assertIn("may NOT have been sent", err)
         self.assertIn("Malformed email address", err)  # exact mailutils diagnostic, kept for the user
 
+    def test_11_recursive_entry_prunes_each_descendant_separately(self):
+        # Real tree: parent, nested children (one with spaces), a zvol, and a sibling that
+        # is not under the recursive entry. Each gets two hostA snapshots plus one hostB.
+        parent, parent_mount = self.dataset("rec", files=2)
+        child, child_mount = self.dataset("rec/child data", files=2)
+        grandchild, _ = self.dataset("rec/child data/grand")
+        zvol = f"{parent}/vol"
+        zfs("create", "-V", "8M", zvol)
+        sibling, _ = self.dataset("sibling")
+        old, new = stamp(self.now - datetime.timedelta(days=20)), stamp(self.now - datetime.timedelta(days=10))
+        tree = [parent, child, grandchild, zvol]
+        for ds in tree + [sibling]:
+            self.snap(ds, f"syncoid_hostA_{old}", f"syncoid_hostA_{new}", f"syncoid_hostB_{old}")
+        data_before = {**sha256_tree(parent_mount), **sha256_tree(child_mount)}
+        # The explicit child line overlaps the recursive entry and must run only once.
+        self.write_inputs([child, f"{parent} : -r"], ["hostA"])
+        cfg, _ = self.config("dry-run", older_than="", retain=1)
+        result = self.run_app(cfg)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace")[-2000:])
+        log = self.log_text(result, "log")
+        self.assertIn("Snapshots that WOULD be deleted: 4", log)
+        for ds in tree:
+            self.assertEqual(log.count(f"[{ds}] report: matched=2 would_delete=1"), 1, ds)
+        cfg, _ = self.config("delete", older_than="", retain=1)
+        result = self.run_app(cfg)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace")[-2000:])
+        for ds in tree:
+            self.assertEqual(snapshots(ds), {f"syncoid_hostA_{new}", f"syncoid_hostB_{old}"}, ds)
+        self.assertEqual(len(snapshots(sibling)), 3, "a dataset outside the recursive entry is untouched")
+        self.assertEqual({**sha256_tree(parent_mount), **sha256_tree(child_mount)}, data_before)
+
 
 if __name__ == "__main__":
     unittest.main()

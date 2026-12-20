@@ -1,4 +1,4 @@
-# CleanUpInSyncoidSnapshots 0.0.23 source configuration example.
+# CleanUpInSyncoidSnapshots 0.0.24 source configuration example.
 # From the project root, edit configs/config.toml (or copy this example there)
 # and run with either equivalent flag. Input examples stay beside this TOML:
 #   sudo python3 CleanUpInSyncoidSnapshots.py -c configs/config.toml
@@ -18,6 +18,11 @@
 command = "dry-run"
 
 # Text file containing one exact local ZFS dataset name per non-empty line.
+# Append " : -r" or " : --recursive" to a line to also process every descendant
+# filesystem and volume of that dataset, each on its own (retain_count and the age
+# cutoff apply per dataset, never across the tree). Example line: tank/data : -r
+# Other options after " : " are rejected before any ZFS command. A dataset reached
+# twice (listed twice, or also inside a recursive entry) is processed only once.
 # Checked ZFS list/destroy failures always make the final result a failure.
 # The continuation options below decide whether later datasets are processed.
 datasets_file = "datasets-example"
@@ -123,12 +128,13 @@ LiveManufacturer = "CleanUpInSyncoidSnapshots"
 LiveHeartbeatSeconds = 60
 
 # LiveBackupName is a fallback when [report].title is empty; both channels use
-# the same friendly name. Main progress counts nonempty datasets_file entries:
-# after two attempts in a five-entry file it shows 2 / 5 (40%). Failed dataset
+# the same friendly name. Main progress counts datasets to process: the nonempty
+# datasets_file entries, with " : -r" entries expanded to their descendants and
+# duplicates removed. After two attempts out of five it shows 2 / 5 (40%). Failed dataset
 # attempts count as processed, but keep the job failed. The current entry has a
 # separate one-based position. Snapshot outcomes never advance dataset progress.
-# Total is known immediately after reading datasets_file; before then it is null.
-# Blank lines are ignored; repeated entries count separately, as they run.
+# Total is the entry count after reading datasets_file and the final count once
+# " : -r" entries are expanded; before then it is null. Blank lines are ignored.
 # No transfer measurements are made: byte/rate fields remain null.
 #
 # Non-retained lifecycle events on job-live/<device_id>/events.

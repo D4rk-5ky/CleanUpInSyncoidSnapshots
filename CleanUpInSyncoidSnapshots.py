@@ -8,13 +8,13 @@ import argparse
 import glob
 import sys
 import time
-from typing import List, Tuple, Optional
+from typing import List, NamedTuple, Tuple, Optional
 from modules.config_loader import load_config, parse_older_than
 from modules.mqtt_notifications import build_mqtt_report, notify_mqtt, publish_worker, should_send_notification
 from modules.mqtt_reporting import RunReporting, observe, run_worker_if_requested
 
 
-__version__ = "0.0.23"
+__version__ = "0.0.24"
 
 
 class ReportWarningHandler(logging.Handler):
@@ -303,6 +303,70 @@ def read_hostnames(path: str) -> List[str]:
     return out
 
 
+# Per-line dataset options in datasets_file: "<dataset> : -r" or "<dataset> : --recursive".
+RECURSIVE_OPTIONS = ("-r", "--recursive")
+_DATASET_OPTION = re.compile(r"^(?P<name>.*?)\s*:\s*(?P<option>-\S*)$")
+
+
+class DatasetEntry(NamedTuple):
+    """One non-empty line of datasets_file: the dataset name and its recursive option."""
+
+    name: str
+    recursive: bool = False
+
+
+def parse_dataset_line(line: str, line_number: int = 0) -> DatasetEntry:
+    """Parse one stripped, non-empty datasets_file line.
+
+    ``tank/data`` processes only that dataset. ``tank/data : -r`` or
+    ``tank/data : --recursive`` also processes every descendant filesystem and volume.
+    Whitespace around the colon is optional. A colon followed by anything that starts
+    with ``-`` is always read as an option, so a misspelled option (``: --recurse``)
+    stops the run before any ZFS command instead of being sent to ZFS as a dataset
+    name. Colons elsewhere in a name (valid in ZFS) are left untouched.
+    """
+    match = _DATASET_OPTION.match(line)
+    if not match:
+        return DatasetEntry(line, False)
+    name, option = match.group("name").strip(), match.group("option")
+    where = f" on line {line_number}" if line_number else ""
+    if option not in RECURSIVE_OPTIONS:
+        raise ValueError(
+            f"Unknown dataset option {option!r}{where} of the datasets file; "
+            f"supported options are {' and '.join(RECURSIVE_OPTIONS)} (for example 'tank/data : -r')."
+        )
+    if not name:
+        raise ValueError(f"Dataset option {option!r}{where} of the datasets file has no dataset name.")
+    return DatasetEntry(name, True)
+
+
+def read_datasets(path: str) -> List[DatasetEntry]:
+    """Read datasets_file: one dataset per non-empty line, with an optional ``: -r`` suffix.
+
+    Read as UTF-8; a leading byte-order mark and CRLF line endings are accepted, blank
+    lines are ignored. Comments are not supported (unchanged behaviour).
+    """
+    with open(path, "r", encoding="utf-8-sig") as handle:
+        lines = handle.read().splitlines()
+    return [parse_dataset_line(ln.strip(), number) for number, ln in enumerate(lines, start=1) if ln.strip()]
+
+
+def list_dataset_tree(logger: logging.Logger, error_logger: logging.Logger, dataset: str) -> List[str]:
+    """Return ``dataset`` and all its descendant filesystems and volumes, parent first.
+
+    Used only for ``: -r`` entries. This is a read-only ``zfs list``; ``-r`` is never
+    passed to ``zfs destroy``. Each returned dataset is later pruned on its own, so
+    retain_count and age apply per dataset exactly as for an explicitly listed one.
+    """
+    proc = run_cmd(
+        ["zfs", "list", "-H", "-o", "name", "-t", "filesystem,volume", "-r", dataset],
+        logger=logger,
+        error_logger=error_logger,
+        check=True,
+    )
+    return [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+
+
 def send_mail(subject, body, recipient, attachment_files=None):
     # Put all options before the recipient. This is more compatible with mail/mailx variants.
     mail_command = ['mail', '-s', subject]
@@ -499,6 +563,17 @@ def delete_syncoid_snapshots(
     if not lines:
         return {"dataset": dataset, "matched": 0, "selected": 0}
 
+    # Only this dataset's own snapshots may share retention. ZFS lists exactly these for
+    # a non-recursive "zfs list -t snapshot DATASET"; the check keeps a parent's and a
+    # child's snapshots from ever being counted together if a listing contained both.
+    own = []
+    for name in lines:
+        if name.split("@", 1)[0] == dataset:
+            own.append(name)
+        else:
+            logger.warning(f"[{dataset}] Ignoring snapshot of another dataset in this listing: {name}")
+    lines = own
+
     observe("listed", sum(1 for name in lines if snap_regex.match(name)))
 
     # Group snapshots by hostname
@@ -609,6 +684,7 @@ def log_dry_run_report(logger: logging.Logger, report: dict) -> None:
     print_separator(logger)
     logger.info("DRY-RUN REPORT")
     logger.info(f"Datasets configured: {report['datasets_configured']}")
+    logger.info(f"Datasets to process (after ': -r' expansion and duplicate removal): {report.get('datasets_to_process', 0)}")
     logger.info(f"Datasets completed: {report['datasets_completed']}")
     logger.info(f"Dataset failures: {report['dataset_failures']}")
     logger.info(f"Matching Syncoid snapshots found: {report['snapshots_matched']}")
@@ -734,6 +810,8 @@ def main():
             "success notifications require mail.on_success=true or MQTT SendMQTTOnSuccess=true (legacy on_success=true).\n"
             "LiveMQTTEnabled independently controls snapshot live preview; see configs/config.toml comments.\n"
             "Review a dry-run first. No age cutoff with retain_count=0 selects every matching snapshot.\n"
+            "datasets_file: one dataset per line; end a line with ' : -r' (or ' : --recursive') to also\n"
+            "process every descendant filesystem/volume, each with its own retention.\n"
             "Relative input/certificate paths are resolved beside the TOML file.\n"
             "Run name: set report.title to label MQTT reports and email subjects.\n\n"
             "Examples:\n"
@@ -926,6 +1004,7 @@ def run_cleanup(args, state):
     if dry_run:
         dry_run_report = {
             "datasets_configured": 0,
+            "datasets_to_process": 0,
             "datasets_completed": 0,
             "dataset_failures": 0,
             "snapshots_matched": 0,
@@ -940,20 +1019,83 @@ def run_cleanup(args, state):
     try:
         observe("update", phase="reading_inputs", current_item=args.datasets_file)
         # Read input files inside the try block, so bad paths also trigger error mail.
-        with open(args.datasets_file, "r", encoding="utf-8-sig") as file:
-            datasets = [ln.strip() for ln in file.read().splitlines() if ln.strip()]
-        observe("update", datasets_configured=len(datasets))
+        entries = read_datasets(args.datasets_file)
+        observe("update", datasets_configured=len(entries))
 
         syncoid_hosts = read_hostnames(args.syncoid_hosts_file)
         if dry_run_report is not None:
-            dry_run_report["datasets_configured"] = len(datasets)
+            dry_run_report["datasets_configured"] = len(entries)
+
+        def record_dataset_failure(dataset: str, exc: CommandError) -> None:
+            """Record one checked ZFS failure; stop if its continuation option is false."""
+            nonlocal dataset_failure
+            observe("dataset_failure", dataset, exc)
+            missing = is_missing_dataset_error(exc)
+            kind = "missing" if missing else "other"
+            dataset_failures.append((dataset, kind, exc))
+            if dry_run_report is not None:
+                dry_run_report["dataset_failures"] = len(dataset_failures)
+            dataset_failure = DatasetFailuresError(dataset_failures)
+            state["error"] = dataset_failure
+
+            continue_enabled = (
+                args.continue_on_missing_dataset
+                if missing
+                else args.continue_on_other_failures
+            )
+            if continue_enabled:
+                label = "Configured ZFS dataset does not exist" if missing else "ZFS command failed"
+                error_logger.error(
+                    f"[{dataset}] {label}; continuation is enabled, continuing with the next dataset."
+                )
+            else:
+                option = (
+                    "cleanup.continue_on_missing_dataset"
+                    if missing
+                    else "cleanup.continue_on_other_failures"
+                )
+                error_logger.error(
+                    f"[{dataset}] Continuation is disabled by {option}=false; stopping cleanup."
+                )
+                raise dataset_failure from exc
+
+        # Expand ": -r" entries into the dataset and its descendants (read-only zfs list)
+        # before anything is pruned, and process every dataset at most once per run. A
+        # dataset reached twice (listed twice, or also covered by a recursive entry)
+        # would otherwise be pruned twice and counted twice in the dry-run report.
+        work: List[str] = []
+        seen = set()
+        for entry in entries:
+            if entry.recursive:
+                observe("update", phase="expanding_datasets", current_item=entry.name)
+                try:
+                    names = list_dataset_tree(logger, error_logger, entry.name)
+                except CommandError as exc:
+                    record_dataset_failure(entry.name, exc)
+                    continue
+                logger.info(
+                    f"[{entry.name}] recursive: {len(names)} dataset(s) including descendants "
+                    "will be processed one by one"
+                )
+            else:
+                names = [entry.name]
+            for name in names:
+                if name in seen:
+                    logger.info(f"[{name}] already scheduled earlier in this run; skipping the duplicate entry")
+                    continue
+                seen.add(name)
+                work.append(name)
+        if dry_run_report is not None:
+            dry_run_report["datasets_to_process"] = len(work)
+        # Progress total: every dataset that will be attempted plus failed expansions.
+        observe("update", datasets_total=len(work) + len(dataset_failures))
 
         if args.command == 'delete':
             print_separator(logger)
             logger.info("Starting snapshot deletion...")
             print_separator(logger)
 
-        for dataset_index, dataset in enumerate(datasets, start=1):
+        for dataset_index, dataset in enumerate(work, start=1):
             observe("update", phase="processing_dataset", current_item=dataset,
                     current_dataset=dataset, current_dataset_index=dataset_index)
             try:
@@ -974,35 +1116,7 @@ def run_cleanup(args, state):
                     dry_run_report["snapshots_would_delete"] += dataset_report["selected"]
                     dry_run_report["datasets"].append(dataset_report)
             except CommandError as exc:
-                observe("dataset_failure", dataset, exc)
-                missing = is_missing_dataset_error(exc)
-                kind = "missing" if missing else "other"
-                dataset_failures.append((dataset, kind, exc))
-                if dry_run_report is not None:
-                    dry_run_report["dataset_failures"] = len(dataset_failures)
-                dataset_failure = DatasetFailuresError(dataset_failures)
-                state["error"] = dataset_failure
-
-                continue_enabled = (
-                    args.continue_on_missing_dataset
-                    if missing
-                    else args.continue_on_other_failures
-                )
-                if continue_enabled:
-                    label = "Configured ZFS dataset does not exist" if missing else "ZFS command failed"
-                    error_logger.error(
-                        f"[{dataset}] {label}; continuation is enabled, continuing with the next dataset."
-                    )
-                else:
-                    option = (
-                        "cleanup.continue_on_missing_dataset"
-                        if missing
-                        else "cleanup.continue_on_other_failures"
-                    )
-                    error_logger.error(
-                        f"[{dataset}] Continuation is disabled by {option}=false; stopping cleanup."
-                    )
-                    raise dataset_failure from exc
+                record_dataset_failure(dataset, exc)
             print_separator(logger)
 
         observe("scan_complete")

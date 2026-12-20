@@ -16,6 +16,38 @@ and explain how to run the current source or rebuild in a disposable copy.
 The initial historical archive had no version identifier or version history. It is the
 unversioned baseline; 0.0.1 is the first numbered release, with no invented prior releases.
 
+## 0.0.24 — 2026-12-20
+
+Compliance pass and a working recursive dataset option. The 0.0.23 Git commit was titled as adding `: -r` / `: --recursive` dataset options, but no such option existed in the code: a line such as `tank/data : -r` was sent to ZFS as a dataset named `tank/data : -r`, failed with `dataset does not exist`, and no descendant was ever processed. Both problems below were reproduced with the real application and a stand-in `zfs` child process before being fixed; the tests in `tests/test_recursive.py` fail on 0.0.23 and pass on 0.0.24 (except the guard tests marked there).
+
+Added:
+- Recursive dataset entries. A `datasets_file` line ending in ` : -r` or ` : --recursive` (spaces around the colon optional) processes that dataset and every descendant filesystem and volume. Descendants are found with the read-only `zfs list -H -o name -t filesystem,volume -r DATASET` before any pruning; each one is then pruned on its own, so `retain_count` and `older_than` apply per dataset, never across the tree. `zfs destroy` is unchanged: one named snapshot at a time, never `-r`.
+- Any other ` : -option` on a dataset line stops the run with `Unknown dataset option ...` before any ZFS command, instead of being sent to ZFS as part of a dataset name.
+- A recursive entry that ZFS cannot list is a dataset failure handled by the existing `continue_on_missing_dataset` / `continue_on_other_failures` options.
+- Dry-run report and dry-run MQTT `dry_run_report`: new `datasets_to_process` count (after expansion and duplicate removal). Existing fields are unchanged.
+
+Bug fixes:
+- A dataset listed more than once was processed more than once. In a dry-run every extra occurrence was counted again, so `Snapshots that WOULD be deleted` overstated what a delete would remove (a dataset listed twice with one deletable snapshot reported 2). Each dataset is now processed once per run; later occurrences, including datasets also covered by a recursive entry, are skipped with a log line. In `delete` mode the extra pass could never delete more, so only reports, logs and progress change.
+- Live MQTT progress: the total stays correct when recursive entries add datasets (it previously stayed at the number of file lines, and `completed` exceeding it stopped live progress updates).
+
+Safety:
+- Snapshots are grouped for retention only with other snapshots of the same dataset. A listing line naming another dataset's snapshot is logged as a warning and ignored (real ZFS does not return such lines for the non-recursive snapshot listing; this guard keeps a parent's and child's snapshots from ever sharing one retention count).
+
+Compatibility:
+- Configuration files are unchanged. Plain dataset lines behave as before, except that duplicates are processed once (see above).
+- Live progress `details` gain `datasets_total`; MQTT report fields are otherwise unchanged.
+
+Tests and tooling:
+- New `tests/test_recursive.py` (12 tests) and `tests/fake_zfs.py`, a stand-in `zfs` run as a real child process with OpenZFS 2.x `zfs list` / `zfs destroy` semantics.
+- New sandbox test `test_11_recursive_entry_prunes_each_descendant_separately` (real ZFS: nested filesystems, a name with spaces, a zvol, an overlapping explicit line, a sibling outside the tree, SHA-256 comparison of file data).
+- `test_duplicate_entries_and_empty_file_use_exact_existing_input_rules` now expects a repeated dataset to be processed once.
+
+Documentation:
+- README, `configs/config-example.toml`, `configs/datasets-example` (new example line `tank/example-backups : -r`) and `commented_code_map.md` describe recursive entries and duplicate handling.
+
+Executable:
+- `dist/CleanUpInSyncoidSnapshots` rebuilt from the 0.0.24 source.
+
 ## 0.0.23 — 2026-12-17
 
 Full code review against the code map, privacy/compliance pass and a new real-environment sandbox. Every fix below was first reproduced with real files or real child processes and has a regression test that fails on 0.0.22 and passes on 0.0.23 (`tests/test_regressions.py`).
